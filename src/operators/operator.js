@@ -77,6 +77,7 @@ function applyRenderFlags(root, isPlayer) {
   root.traverse((node) => {
     if (!node.isMesh) return;
     node.frustumCulled = false;
+    if (node.isSkinnedMesh) node.raycast = () => {}; // aim rays skip skinned characters (very costly per triangle)
     node.castShadow = isPlayer;
     node.receiveShadow = false;
     if (isPlayer) node.layers.set(0);

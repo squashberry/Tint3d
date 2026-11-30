@@ -11,6 +11,13 @@ import { createItems, ITEM_ORDER } from './gameplay/items.js';
 import { createPixelBurst } from './gameplay/burst.js';
 import { QualityManager, isWeakGpu } from './graphics/quality.js';
 import { MatchIntro } from './intro/matchIntro.js';
+
+// Paint canvases are uploaded to the GPU lazily: instantly on normal tiers, at ~4 Hz on cheap tiers.
+const paintDirty = new Set();
+const kenneyModels = [];
+let paintUploadClock = 0;
+let cullClock = 0;
+function markPaint(texture) { paintDirty.add(texture); }
 import { NavGrid } from './ai/nav.js';
 import { createBotBrain } from './ai/botBrain.js';
 
@@ -1399,6 +1406,7 @@ function addKenneyModel(pack, file, x, floorY, z, scale, rotationY = 0, solid = 
       }
     });
     scene.add(model);
+  kenneyModels.push(model);
 
     if (solid) {
       const halfX = size.x * 0.42;
@@ -1885,9 +1893,9 @@ function stampWetSurface(px, py, r, points, seed) {
   paintClearcoatCtx.fillStyle = clearcoat;
   paintClearcoatCtx.fillRect(px-r*1.2, py-r*1.2, r*2.4, r*2.4);
   paintClearcoatCtx.restore();
-  paintRoughnessTexture.needsUpdate = true;
-  paintHeightTexture.needsUpdate = true;
-  paintClearcoatTexture.needsUpdate = true;
+  markPaint(paintRoughnessTexture);
+  markPaint(paintHeightTexture);
+  markPaint(paintClearcoatTexture);
 }
 
 function drawInkMark(ctx, team, px, py, r, seed) {
@@ -1973,8 +1981,8 @@ function drawSplat(position, team, radius, seed = Math.random()) {
     }
     return points;
   })(), seed);
-  paintTexture.needsUpdate = true;
-  raisedPaintTexture.needsUpdate = true;
+  markPaint(paintTexture);
+  markPaint(raisedPaintTexture);
 }
 let scoreCache = { blue: -1, orange: -1 };
 function updateScore() {
@@ -3697,9 +3705,9 @@ function resetPaint() {
   }
   drawArenaBaseArtwork(paintCtx);
   drawExpansionArtwork(paintCtx);
-  paintTexture.needsUpdate = true;
+  markPaint(paintTexture);
   raisedPaintCtx.clearRect(0, 0, 1024, 1024);
-  raisedPaintTexture.needsUpdate = true;
+  markPaint(raisedPaintTexture);
   paintRoughnessCtx.fillStyle = '#f4f4f4';
   paintRoughnessCtx.fillRect(0, 0, 1024, 1024);
   paintHeightCtx.fillStyle = '#080808';
@@ -3711,9 +3719,9 @@ function resetPaint() {
     wetPools[team].count = 0;
     wetPools[team].visible = false;
   }
-  paintRoughnessTexture.needsUpdate = true;
-  paintHeightTexture.needsUpdate = true;
-  paintClearcoatTexture.needsUpdate = true;
+  markPaint(paintRoughnessTexture);
+  markPaint(paintHeightTexture);
+  markPaint(paintClearcoatTexture);
   seedArea(BLUE, 0, SPAWN_Z - 0.5);
   seedArea(ORANGE, 0, -SPAWN_Z + 0.5);
   seedArea(BLUE, 0, SPAWN_Z - 9);
@@ -3932,6 +3940,19 @@ if (quality.profile.software) {
 let miniFrame = 0;
 let fpsClock = 0;
 function updateHudExtras(delta) {
+  paintUploadClock += delta;
+  if (paintDirty.size && (!quality.cheap || paintUploadClock > 0.25)) {
+    for (const texture of paintDirty) texture.needsUpdate = true;
+    paintDirty.clear();
+    paintUploadClock = 0;
+  }
+  cullClock += delta;
+  if (cullClock > 0.4) {
+    cullClock = 0;
+    // Cheap tiers do not draw scenery more than 55 m away (software rendering pays for every triangle).
+    const limit = quality.cheap ? 55 * 55 : Infinity;
+    for (const model of kenneyModels) model.visible = camera.position.distanceToSquared(model.position) < limit;
+  }
   fpsClock += delta;
   if (fpsClock > 1) {
     fpsClock = 0;
