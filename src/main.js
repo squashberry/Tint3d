@@ -11,6 +11,7 @@ import { createItems, ITEM_ORDER } from './gameplay/items.js';
 import { createPixelBurst } from './gameplay/burst.js';
 import { QualityManager, isWeakGpu } from './graphics/quality.js';
 import { MatchIntro } from './intro/matchIntro.js';
+import { createSfx } from './audio/sfx.js';
 
 // Paint canvases are uploaded to the GPU lazily: instantly on normal tiers, at ~4 Hz on cheap tiers.
 const paintDirty = new Set();
@@ -2565,6 +2566,8 @@ let lastPlayerPaintPosition = null;
 let joystick = { x: 0, y: 0 };
 let activePointers = new Map();
 let audioContext = null;
+// Look speed multiplier (menu button cycles it); mouse, touch-look and fire-drag all use it.
+let lookSens = (() => { try { return Number(localStorage.getItem('tint3d.sens')) || 1.8; } catch { return 1.8; } })();
 let miniTimer = 0;
 let totalEliminations = 0;
 let hitTimer = 0;
@@ -2584,6 +2587,14 @@ function showToast(message) {
   ui.toast.classList.add('show');
   toastTimer = 1.5;
 }
+const _listenerRight = new THREE.Vector3();
+const sfx = createSfx({
+  getContext: () => { audioContext ||= new AudioContext(); if (audioContext.state === 'suspended') audioContext.resume(); return audioContext; },
+  isOn: () => soundOn,
+  isCheap: () => quality.cheap,
+  listener: () => ({ position: camera.position, right: _listenerRight.setFromMatrixColumn(camera.matrixWorld, 0) })
+});
+document.addEventListener('pointerdown', (event) => { if (event.target.closest?.('button, .mode-tile')) sfx.click(); }, true);
 function playPop(power = 1) {
   if (!soundOn) return;
   try {
@@ -2663,6 +2674,7 @@ function spawnProjectile(origin, target, team, owner, spec = WEAPONS.pulse) {
 }
 function fireActor(actor, target) {
   const spec = WEAPONS[actor.weaponType || 'pulse'];
+  if (actor.player && actor.fireCooldown <= 0 && actor.ink < spec.ink) sfx.empty();
   if (actor.fireCooldown > 0 || actor.ink < spec.ink || !actor.group.visible) return;
   if (actor.diving || actor.frozen > 0 || actor.drinking > 0) return;
   const character = actor.group.userData.character;
@@ -2680,6 +2692,7 @@ function fireActor(actor, target) {
     }
   }
   actor.fireCooldown = actor.player ? spec.cooldown : spec.botCooldown * (0.8 + Math.random() * 0.5);
+  sfx.shot(spec.id, actor.player ? null : sfx.spatial(actor.position), actor.player);
   actor.ink = Math.max(0, actor.ink - spec.ink * (actor.player ? 1 : 0.86));
   actor.recoil = (actor.player ? 0.22 : 0.095) * (spec.cooldown > 0.3 ? 2.2 : 1);
   actor.group.userData.shotTimer = 0.30;
@@ -2732,6 +2745,7 @@ function removeProjectile(index) {
   projectiles.splice(index, 1);
 }
 function respawnActor(actor) {
+  if (actor.player) sfx.respawn();
   const sign = actor.team === BLUE ? 1 : -1;
   const side = actor.variation % 2 === 0 ? -1 : 1;
   actor.position.set(side * (3.5 + actor.variation * 1.15), 0, sign * (SPAWN_Z - 1.5 + Math.random() * 2.6));
@@ -2777,7 +2791,7 @@ function burstActor(actor, source) {
   }
   pixelBurst.spawn(actor.position, palette, { count: Math.round(190 * Math.max(0.5, fxScale)), push, floorAt: paintSurfaceHeight });
   spawnHitBurst(new THREE.Vector3(actor.position.x, actor.position.y + 1.0, actor.position.z), actor.team, 2.2);
-  playPop(1.6);
+  sfx.eliminate(actor.player ? null : sfx.spatial(actor.position), actor.player);
   if (camera.position.distanceTo(actor.position) < 20) cameraShake = Math.max(cameraShake, 0.14);
   actor.group.visible = false;
   if (actor.shadow) actor.shadow.visible = false;
@@ -2790,6 +2804,7 @@ function damageActor(actor, amount, source) {
   actor.health = Math.max(0, actor.health - amount);
   actor.hitTimer = 0.22;
   actor.regenDelay = 3.2;
+  if (actor.player) sfx.hurt(); else if (source?.player) sfx.hitMarker();
   if (actor.player) {
     updateInk();
     ui.hit.classList.add('visible');
@@ -2907,6 +2922,7 @@ function updateProjectiles(delta) {
       }
     }
     if (hitActor || hitWorld || hitFloor || Math.abs(pos.x) > HALF || Math.abs(pos.z) > HALF || p.life <= 0) {
+      sfx.splat(sfx.spatial(pos), p.splash > 0);
       if ((hitWorld || hitFloor) && p.splash > 0) splashShot(pos, p, null);
       if (!hitActor && Math.abs(pos.x) < HALF && Math.abs(pos.z) < HALF) {
         const wallFace = hitWorld ? paintableWalls.find((wall) =>
@@ -3043,6 +3059,7 @@ function updateDive(actor, delta, wantDive) {
       const floor = actorSurfaceHeight(actor, actor.position.x, actor.position.z);
       spawnSplash(new THREE.Vector3(actor.position.x, floor, actor.position.z), actor.team, floor);
       spawnHitBurst(new THREE.Vector3(actor.position.x, floor + 0.2, actor.position.z), actor.team, 0.9);
+      sfx.diveIn(actor.player ? null : sfx.spatial(actor.position));
       if (actor.player) { playPop(0.9); showToast('INK DIVE  /  HOLD TO SURF'); }
     } else if (wantDive && actor.player && !friendly && !diveWarned) {
       diveWarned = true;
@@ -3053,6 +3070,7 @@ function updateDive(actor, delta, wantDive) {
     const floor = actorSurfaceHeight(actor, actor.position.x, actor.position.z);
     spawnSplash(new THREE.Vector3(actor.position.x, floor, actor.position.z), actor.team, floor);
     spawnMotionSpray(actor, 6, 1.5);
+    sfx.diveOut(actor.player ? null : sfx.spatial(actor.position));
     if (actor.player) { playPop(0.7); cameraShake = Math.max(cameraShake, 0.06); }
   }
   if (!wantDive) diveWarned = false;
@@ -3219,7 +3237,7 @@ function updatePlayer(delta) {
         player.velocity.z = dashDirection.z * 19.5;
         spawnMotionSpray(player, 10, 2.0);
         cameraShake = Math.max(cameraShake, 0.1);
-        playPop(1.1);
+        sfx.dash();
         showToast(friendlyDash ? 'INK DASH  /  FREE ON YOUR INK' : 'DASH');
       }
     }
@@ -3239,6 +3257,7 @@ function updatePlayer(delta) {
         : move.clone().normalize();
       if (direction.lengthSq() < 0.01) direction.set(Math.sin(yaw), 0, -Math.cos(yaw));
       player.sliding = true;
+      sfx.slide();
       player.slideTimer = 1.24 + (hasFriendlyInkUnderfoot(player.position.x, player.position.z, BLUE) ? 0.5 : 0);
       player.slideCooldown = 1.12;
       player.slideDirection.copy(direction);
@@ -3273,6 +3292,7 @@ function updatePlayer(delta) {
     player.sliding = false;
     player.grounded = false;
     player.verticalVelocity = 8.45 + (sprintRequested && moving ? 0.82 : 0) + (slideJump ? 0.58 : 0);
+      sfx.jump();
     if ((sprintRequested || slideJump) && player.velocity.lengthSq() > 0.1) {
       const carry = slideJump ? 1.12 : 1.055;
       player.velocity.multiplyScalar(carry);
@@ -3355,6 +3375,7 @@ function updatePlayer(delta) {
     if (player.position.y <= baseY) {
       if (player.verticalVelocity < -2.8) {
         player.landImpact = clamp(Math.abs(player.verticalVelocity) * 0.075, 0.18, 1);
+      sfx.land(player.landImpact);
         spawnSplash(new THREE.Vector3(player.position.x, baseY, player.position.z), BLUE, baseY);
         spawnHitBurst(new THREE.Vector3(player.position.x, baseY + 0.10, player.position.z), BLUE, 0.72);
         cameraShake = Math.max(cameraShake, player.landImpact * 0.22);
@@ -3491,7 +3512,8 @@ const items = createItems({
   getYaw: () => yaw,
   addShake: (amount) => { cameraShake = Math.max(cameraShake, amount); },
   onInventory: renderInventory,
-  updateHud: updateInk
+  updateHud: updateInk,
+  sfx
 });
 setWeapon(player, 'pulse');
 for (const bot of [...blueBots, ...orangeBots]) setWeapon(bot, BOT_WEAPONS[bot.variation % BOT_WEAPONS.length]);
@@ -3671,6 +3693,7 @@ function formatTime(seconds) {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
 function finishMatch() {
+  sfx.matchEnd(true);
   ended = true;
   gameStarted = false;
   const score = updateScore();
@@ -3920,9 +3943,17 @@ function syncMenuButtons() {
   const snd = document.getElementById('menu-sound');
   if (gfx) gfx.textContent = 'GRAPHICS · ' + quality.label;
   if (snd) snd.textContent = soundOn ? 'SOUND ON' : 'SOUND OFF';
+  const sens = document.getElementById('menu-sens');
+  if (sens) sens.textContent = 'LOOK ' + lookSens.toFixed(1) + '×';
 }
 document.getElementById('menu-gfx')?.addEventListener('click', () => { document.getElementById('quality-toggle')?.click(); syncMenuButtons(); });
 document.getElementById('menu-sound')?.addEventListener('click', () => { document.getElementById('sound-toggle')?.click(); syncMenuButtons(); });
+document.getElementById('menu-sens')?.addEventListener('click', () => {
+  const steps = [1, 1.4, 1.8, 2.4, 3];
+  lookSens = steps[(steps.findIndex((v) => Math.abs(v - lookSens) < 0.05) + 1) % steps.length];
+  try { localStorage.setItem('tint3d.sens', String(lookSens)); } catch { /* optional */ }
+  syncMenuButtons();
+});
 syncMenuButtons();
 window.tint3d = Object.assign(window.tint3d || {}, { startRegularMatch: () => startGame(), requestPlay });
 function menuOpen() {
@@ -3940,6 +3971,13 @@ if (quality.profile.software) {
 let miniFrame = 0;
 let fpsClock = 0;
 function updateHudExtras(delta) {
+  sfx.update(delta, {
+    playing: gameStarted && !paused && !ended,
+    moving: gameStarted && !paused && player.grounded && !player.sliding && !player.diving && Math.hypot(player.velocity.x, player.velocity.z) > 2.2,
+    speed: Math.hypot(player.velocity.x, player.velocity.z),
+    onInk: hasFriendlyInkUnderfoot(player.position.x, player.position.z, player.team),
+    health: player.health
+  });
   paintUploadClock += delta;
   if (paintDirty.size && (!quality.cheap || paintUploadClock > 0.25)) {
     for (const texture of paintDirty) texture.needsUpdate = true;
@@ -4036,8 +4074,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('mousemove', (event) => {
   if (document.pointerLockElement && gameStarted) {
-    yaw += event.movementX * 0.00235;
-    pitch = clamp(pitch + event.movementY * 0.00165, -0.95, 0.68);
+    yaw += event.movementX * 0.00235 * lookSens;
+    pitch = clamp(pitch + event.movementY * 0.00165 * lookSens, -0.95, 0.68);
   }
 });
 document.addEventListener('keydown', (event) => {
@@ -4078,8 +4116,8 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (!isTouch || !state || state.type !== 'look') return;
   const dx = event.clientX - state.x;
   const dy = event.clientY - state.y;
-  yaw += dx * 0.0046;
-  pitch = clamp(pitch + dy * 0.0034, -0.95, 0.68);
+  yaw += dx * 0.0046 * lookSens;
+  pitch = clamp(pitch + dy * 0.0034 * lookSens, -0.95, 0.68);
   state.x = event.clientX;
   state.y = event.clientY;
 });
@@ -4146,8 +4184,8 @@ fireButton.addEventListener('pointerdown', (event) => {
 });
 fireButton.addEventListener('pointermove', (event) => {
   if (!firePointer || firePointer.id !== event.pointerId) return;
-  yaw += (event.clientX - firePointer.x) * 0.0052;
-  pitch = clamp(pitch + (event.clientY - firePointer.y) * 0.0038, -0.95, 0.68);
+  yaw += (event.clientX - firePointer.x) * 0.0052 * lookSens;
+  pitch = clamp(pitch + (event.clientY - firePointer.y) * 0.0038 * lookSens, -0.95, 0.68);
   firePointer.x = event.clientX;
   firePointer.y = event.clientY;
 });

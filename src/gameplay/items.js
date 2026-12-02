@@ -227,6 +227,7 @@ export function createItems(api) {
     if (p.kind === 'item') {
       if (!give(p.type, 1, actor)) return false;
       if (actor === player) {
+        api.sfx?.pickup();
         api.showToast('GOT ' + ITEM_DEFS[p.type].label + '  /  ' + (ITEM_ORDER.indexOf(p.type) + 1));
         api.playPop(1.3);
       }
@@ -237,6 +238,7 @@ export function createItems(api) {
     const old = actor.weaponType;
     api.setWeapon(actor, p.type);
     if (actor === player) {
+      api.sfx?.weaponPick();
       api.showToast('TOOK ' + WEAPONS[p.type].name);
       api.playPop(1.5);
     }
@@ -305,6 +307,7 @@ export function createItems(api) {
     scene.add(mesh);
     thrown.push({ type, mesh, velocity, age: 0, fuse: type === 'grenade' ? 1.9 : (type === 'sticky' ? 2.6 : 3.0), stuck: null, rest: false, bounces: 0, team: actor.team, owner: actor });
     actor.group.userData.shotTimer = 0.3;
+    api.sfx?.throwItem(actor === player ? null : api.sfx.spatial(actor.position));
     if (actor === player) {
       api.playPop(0.9);
       api.showToast(ITEM_DEFS[type].hint);
@@ -313,6 +316,7 @@ export function createItems(api) {
 
   function startDrinking(actor) {
     actor.drinking = 2.3;
+    api.sfx?.drink(actor === player ? null : api.sfx.spatial(actor.position));
     actor.sliding = false;
     const c = actor.group.userData.character;
     const hand = c?.operator?.bones?.get('hand_r');
@@ -397,12 +401,14 @@ export function createItems(api) {
       blast(pos, 5.2, 96, t.owner, t.team);
       api.paintAt(new THREE.Vector3(pos.x, 0, pos.z), t.team, 4.4, false);
       api.spawnHitBurst(pos, t.team, 2.6);
+      api.sfx?.explode(api.sfx.spatial(pos), 'grenade');
       for (let i = 0; i < 3; i++) api.spawnSplash(new THREE.Vector3(pos.x + (Math.random() - 0.5) * 2, floorY, pos.z + (Math.random() - 0.5) * 2), t.team, floorY);
       ringEffect(pos, 0xffb347, 5.2, 0.45);
     } else if (t.type === 'sticky') {
       blast(pos, 5.5, 22, t.owner, t.team);
       api.paintAt(new THREE.Vector3(pos.x, 0, pos.z), t.team, 7.0, false);
       api.spawnHitBurst(pos, t.team, 3.0);
+      api.sfx?.explode(api.sfx.spatial(pos), 'sticky');
       for (let i = 0; i < 5; i++) api.spawnSplash(new THREE.Vector3(pos.x + (Math.random() - 0.5) * 4, floorY, pos.z + (Math.random() - 0.5) * 4), t.team, floorY);
       for (const actor of api.actors) {
         if (actor.team === t.team || !actor.group.visible || actor.ragdollState) continue;
@@ -417,6 +423,7 @@ export function createItems(api) {
   }
 
   function freezeActor(actor, duration) {
+    api.sfx?.freeze(actor === player ? null : api.sfx.spatial(actor.position));
     actor.frozen = duration;
     actor.frozenTotal = duration;
     actor.sliding = false;
@@ -435,6 +442,7 @@ export function createItems(api) {
   }
 
   function shatter(pos, color = 0xbdf3ff) {
+    api.sfx?.shatter(api.sfx.spatial(pos));
     for (let i = 0; i < 9; i++) {
       const shard = new THREE.Mesh(geo.box, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.8, emissive: 0x3aa7d4, emissiveIntensity: 0.4 }));
       shard.scale.set(0.18 + Math.random() * 0.2, 0.18 + Math.random() * 0.25, 0.12);
@@ -470,6 +478,7 @@ export function createItems(api) {
 
   function iceBurst(pos, t) {
     ringEffect(pos, ITEM_DEFS.ice.color, 3.4, 0.45);
+    api.sfx?.iceBurst(api.sfx.spatial(pos));
     api.spawnHitBurst(pos, t.team, 1.6);
     shatter(pos.clone(), 0xdff9ff);
     let hit = 0;
@@ -486,6 +495,7 @@ export function createItems(api) {
   // ------------------------------------------------------------------ smoke
   function spawnSmoke(pos, announce = true) {
     const puffs = [];
+    api.sfx?.smoke(api.sfx.spatial(pos));
     for (let i = 0; i < 16; i++) {
       const puff = new THREE.Mesh(geo.sphere, new THREE.MeshBasicMaterial({ color: i % 3 ? 0x4be07a : 0x8bffb0, transparent: true, opacity: 0.0, depthWrite: false }));
       const a = Math.random() * Math.PI * 2;
