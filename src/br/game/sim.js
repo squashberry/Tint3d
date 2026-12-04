@@ -5,6 +5,7 @@
 // combat, storm circles, zombies + plant zombies, hover vehicles, free respawn (loot / coins) via three respawn flights.
 
 import { mulberry32 } from '../../maps/splatIsland/noise.js';
+import { botBrain } from './botai.js';
 import { WEAPONS, AMMO, HEALS, RARITY_W, MAX_HP, MAX_SHIELD, ZOMBIES, PLANTS, ZONES, VEHICLES, MATCH, respawnCost } from './data.js';
 
 const EYE = 1.62, HGT = 1.8, RAD = 0.4;
@@ -48,6 +49,9 @@ export class BRSim {
   }
 
   // ------------------------------------------------------------------ helpers
+  _botBrain(a, dt) { botBrain(this, a, dt); }
+  sinceHit(a) { return this.time - a.lastHitT; }
+  interactBot(a, v) { this._enterVehicle(a, v); }
   ev(type, d = {}) { this.events.push({ type, t: this.time, ...d }); }
   drain() { const e = this.events; this.events = []; return e; }
   _gk(x, z, c) { return Math.floor(x / c) * 4096 + Math.floor(z / c); }
