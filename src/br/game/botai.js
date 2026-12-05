@@ -59,6 +59,8 @@ function think(sim, a) {
   if (!enemy && a.lastHitBy && a.lastHitBy.alive && sim.sinceHit(a) < 4 && a.lastHitBy.state === 'ground') b.lastSeen = { x: a.lastHitBy.pos.x, z: a.lastHitBy.pos.z, t: sim.time };
   if (enemy) { b.acq = (b.acq || 0) + 0.18; if (b.acq < b.react) enemy = null; else b.lastSeen = { x: enemy.pos.x, z: enemy.pos.z, t: sim.time }; } else b.acq = 0;
 
+  // early game: most bots loot first instead of rushing the nearest enemy
+  if (enemy && sim.matchT < 80 && b.aggr < 0.85 && ed > 16 && sim.sinceHit(a) > 6) enemy = null;
   const gun = hasGun(a);
   const outside = sim.inStorm(p) || (st.shrinking && hyp(p.x - st.to.x, p.z - st.to.z) > st.to.radius - 20);
   b.enemy = enemy; b.ed = ed; b.zomb = zomb; b.zd = zd; b.plant = plant; b.pd = pdist; b.n = nEnemies;

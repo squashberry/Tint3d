@@ -9,12 +9,12 @@ export const MAX_HP = 150; // longer life than the 100 hp multiplayer arena
 export const MAX_SHIELD = 100;
 
 export const WEAPONS = {
-  pistol: { name: 'Splat Pistol', ammo: 'light', dmg: 18, rate: 0.3, mag: 12, reload: 1.4, range: 80, spread: 0.01, pellets: 1, auto: false, head: 1.8, ideal: 22, value: 30, w: 18 },
-  smg: { name: 'Stream SMG', ammo: 'light', dmg: 11, rate: 0.085, mag: 30, reload: 1.9, range: 62, spread: 0.032, pellets: 1, auto: true, head: 1.6, ideal: 16, value: 55, w: 20 },
-  rifle: { name: 'Pulse Rifle', ammo: 'heavy', dmg: 23, rate: 0.125, mag: 30, reload: 2.2, range: 135, spread: 0.018, pellets: 1, auto: true, head: 1.8, ideal: 38, value: 80, w: 24 },
-  shotgun: { name: 'Scatter Cannon', ammo: 'shells', dmg: 8.5, rate: 0.8, mag: 6, reload: 2.7, range: 34, spread: 0.085, pellets: 10, auto: false, head: 1.5, ideal: 8, value: 70, w: 16 },
-  sniper: { name: 'Rail Lance', ammo: 'heavy', dmg: 82, rate: 1.4, mag: 5, reload: 3.0, range: 340, spread: 0.0015, pellets: 1, auto: false, head: 2.2, ideal: 110, value: 110, w: 8 },
-  launcher: { name: 'Blast Tube', ammo: 'rockets', dmg: 95, splash: 6.5, rate: 1.5, mag: 1, reload: 3.2, range: 220, spread: 0.004, pellets: 1, auto: false, head: 1, ideal: 45, projSpeed: 58, value: 120, w: 4 }
+  pistol: { name: 'Splat Pistol', ammo: 'light', dmg: 16, rate: 0.33, mag: 12, reload: 1.4, range: 80, spread: 0.01, pellets: 1, auto: false, head: 1.8, ideal: 22, value: 30, w: 18 },
+  smg: { name: 'Stream SMG', ammo: 'light', dmg: 9, rate: 0.09, mag: 30, reload: 1.9, range: 62, spread: 0.032, pellets: 1, auto: true, head: 1.6, ideal: 16, value: 55, w: 20 },
+  rifle: { name: 'Pulse Rifle', ammo: 'heavy', dmg: 19, rate: 0.14, mag: 30, reload: 2.2, range: 135, spread: 0.018, pellets: 1, auto: true, head: 1.8, ideal: 38, value: 80, w: 24 },
+  shotgun: { name: 'Scatter Cannon', ammo: 'shells', dmg: 7.5, rate: 0.85, mag: 6, reload: 2.7, range: 34, spread: 0.085, pellets: 10, auto: false, head: 1.5, ideal: 8, value: 70, w: 16 },
+  sniper: { name: 'Rail Lance', ammo: 'heavy', dmg: 72, rate: 1.4, mag: 5, reload: 3.0, range: 340, spread: 0.0015, pellets: 1, auto: false, head: 2.2, ideal: 110, value: 110, w: 8 },
+  launcher: { name: 'Blast Tube', ammo: 'rockets', dmg: 85, splash: 6.5, rate: 1.5, mag: 1, reload: 3.2, range: 220, spread: 0.004, pellets: 1, auto: false, head: 1, ideal: 45, projSpeed: 58, value: 120, w: 4 }
 };
 export const AMMO = {
   light: { name: 'Light Cells', stack: 60, max: 300 },
@@ -56,12 +56,12 @@ export const VEHICLES = {
 
 export const MATCH = {
   bots: 99,
-  passTimes: [220, 470, 720], // seconds after the first jump: the three respawn flights. After the last one nobody can respawn.
-  respawnBase: 150,
-  respawnMax: 950,
+  passTimes: [200, 440, 700], // seconds after the first jump: the three respawn flights. After the last one nobody can respawn.
+  respawnBase: 60,
+  respawnMax: 800,
   stormHold: [150, 110, 95, 80, 65, 50, 40],
-  startCoins: 60,
+  startCoins: 90,
   vehicles: 38,
-  killCoins: 45
+  killCoins: 60
 };
-export const respawnCost = (t) => Math.round(MATCH.respawnBase + Math.min(1, Math.max(0, t / MATCH.passTimes[MATCH.passTimes.length - 1])) * (MATCH.respawnMax - MATCH.respawnBase));
+export const respawnCost = (t) => Math.round(MATCH.respawnBase + Math.pow(Math.min(1, Math.max(0, t / MATCH.passTimes[MATCH.passTimes.length - 1])), 1.3) * (MATCH.respawnMax - MATCH.respawnBase));

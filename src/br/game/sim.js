@@ -33,6 +33,7 @@ export class BRSim {
     this.projectiles = [];
     this.nid = 1;
     this.matchT = 0; // seconds since the first jump
+    this.landCount = {};
     this.bus = null;
     this.passIndex = -1;
     this.pass = null;
@@ -234,6 +235,7 @@ export class BRSim {
 
   // ------------------------------------------------------------------ match flow
   startBus(pos, dir, speed = 92, jumpWindow = 3400) {
+    this.landCount = {};
     this.phase = 'bus';
     const n = hyp(dir.x, dir.z) || 1;
     this.bus = { pos: { x: pos.x, y: pos.y, z: pos.z }, dir: { x: dir.x / n, z: dir.z / n }, speed, travelled: 0, window: jumpWindow, over: false };
@@ -252,12 +254,13 @@ export class BRSim {
       const along = (p.x - bus.pos.x) * bus.dir.x + (p.z - bus.pos.z) * bus.dir.z;
       const lat = Math.abs((p.x - bus.pos.x) * -bus.dir.z + (p.z - bus.pos.z) * bus.dir.x);
       if (along < 80 || along > bus.window - 300 || lat > 1300) continue;
-      const sc = (p.tier || 1) * (0.7 + this.r() * 0.9) * (b.greed + 0.4) / (1 + lat / 700);
+      const sc = (p.tier || 1) * (0.7 + this.r() * 0.9) * (b.greed + 0.4) / (1 + lat / 700) / (1 + (this.landCount[p.id] || 0) * 0.22);
       if (sc > bs) { bs = sc; best = p; }
     }
     if (!best) best = { x: bus.pos.x + bus.dir.x * 1200, z: bus.pos.z + bus.dir.z * 1200 };
     const ox = (this.r() - 0.5) * 60, oz = (this.r() - 0.5) * 60;
-    b.landing = { x: best.x + ox, z: best.z + oz };
+    this.landCount[best.id] = (this.landCount[best.id] || 0) + 1;
+    b.landing = { x: best.x + ox * 2.2, z: best.z + oz * 2.2 };
     const along = (best.x - bus.pos.x) * bus.dir.x + (best.z - bus.pos.z) * bus.dir.z;
     b.jumpAt = clamp(along - 520 - this.r() * 220, 60, bus.window - 200);
   }
