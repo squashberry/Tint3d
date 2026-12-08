@@ -2,12 +2,23 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
+import './menu/menu.css';
+import './hud/hud.css';
+import { loadTracker } from './boot/loadTracker.js';
 import { createOperatorGroup, attachRigid } from './operators/index.js';
 import { WEAPONS, BOT_WEAPONS } from './gameplay/weapons.js';
 import { createItems, ITEM_ORDER } from './gameplay/items.js';
 import { createPixelBurst } from './gameplay/burst.js';
-import { QualityManager } from './graphics/quality.js';
+import { QualityManager, isWeakGpu } from './graphics/quality.js';
 import { MatchIntro } from './intro/matchIntro.js';
+import { createSfx } from './audio/sfx.js';
+
+// Paint canvases are uploaded to the GPU lazily: instantly on normal tiers, at ~4 Hz on cheap tiers.
+const paintDirty = new Set();
+const kenneyModels = [];
+let paintUploadClock = 0;
+let cullClock = 0;
+function markPaint(texture) { paintDirty.add(texture); }
 import { NavGrid } from './ai/nav.js';
 import { createBotBrain } from './ai/botBrain.js';
 
@@ -120,7 +131,7 @@ scene.add(skyDome);
 
 const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 280);
 const renderer = new THREE.WebGLRenderer({
-  antialias: true,
+  antialias: !isWeakGpu(),
   alpha: false,
   powerPreference: 'high-performance',
   stencil: false,
@@ -1328,7 +1339,12 @@ const kenneyAssetRoot = import.meta.env.BASE_URL + 'assets/kenney/';
 const kenneySourceCache = new Map();
 const kenneyTextureCache = new Map();
 
-function getKenneySource(pack, file) {
+function getKenneySource(...args) {
+  const promise = getKenneySourceRaw(...args);
+  loadTracker.track(Promise.resolve(promise), 'kenney');
+  return promise;
+}
+function getKenneySourceRaw(pack, file) {
   const key = pack + '/' + file;
   if (kenneySourceCache.has(key)) return kenneySourceCache.get(key);
   const promise = new Promise((resolve) => {
@@ -1391,6 +1407,7 @@ function addKenneyModel(pack, file, x, floorY, z, scale, rotationY = 0, solid = 
       }
     });
     scene.add(model);
+  kenneyModels.push(model);
 
     if (solid) {
       const halfX = size.x * 0.42;
@@ -1877,9 +1894,9 @@ function stampWetSurface(px, py, r, points, seed) {
   paintClearcoatCtx.fillStyle = clearcoat;
   paintClearcoatCtx.fillRect(px-r*1.2, py-r*1.2, r*2.4, r*2.4);
   paintClearcoatCtx.restore();
-  paintRoughnessTexture.needsUpdate = true;
-  paintHeightTexture.needsUpdate = true;
-  paintClearcoatTexture.needsUpdate = true;
+  markPaint(paintRoughnessTexture);
+  markPaint(paintHeightTexture);
+  markPaint(paintClearcoatTexture);
 }
 
 function drawInkMark(ctx, team, px, py, r, seed) {
@@ -1965,8 +1982,8 @@ function drawSplat(position, team, radius, seed = Math.random()) {
     }
     return points;
   })(), seed);
-  paintTexture.needsUpdate = true;
-  raisedPaintTexture.needsUpdate = true;
+  markPaint(paintTexture);
+  markPaint(raisedPaintTexture);
 }
 let scoreCache = { blue: -1, orange: -1 };
 function updateScore() {
@@ -2528,7 +2545,7 @@ let introElapsed = 0;
 let introSavedActors = [];
 let paused = false;
 let ended = false;
-let soundOn = false;
+let soundOn = (() => { try { return localStorage.getItem('tint3d.sound') === '1'; } catch { return false; } })();
 let timeLeft = MATCH_SECONDS;
 let toastTimer = 0;
 let fireHeld = false;
@@ -2549,6 +2566,8 @@ let lastPlayerPaintPosition = null;
 let joystick = { x: 0, y: 0 };
 let activePointers = new Map();
 let audioContext = null;
+// Look speed multiplier (menu button cycles it); mouse, touch-look and fire-drag all use it.
+let lookSens = (() => { try { return Number(localStorage.getItem('tint3d.sens')) || 1.8; } catch { return 1.8; } })();
 let miniTimer = 0;
 let totalEliminations = 0;
 let hitTimer = 0;
@@ -2568,6 +2587,14 @@ function showToast(message) {
   ui.toast.classList.add('show');
   toastTimer = 1.5;
 }
+const _listenerRight = new THREE.Vector3();
+const sfx = createSfx({
+  getContext: () => { audioContext ||= new AudioContext(); if (audioContext.state === 'suspended') audioContext.resume(); return audioContext; },
+  isOn: () => soundOn,
+  isCheap: () => quality.cheap,
+  listener: () => ({ position: camera.position, right: _listenerRight.setFromMatrixColumn(camera.matrixWorld, 0) })
+});
+document.addEventListener('pointerdown', (event) => { if (event.target.closest?.('button, .mode-tile')) sfx.click(); }, true);
 function playPop(power = 1) {
   if (!soundOn) return;
   try {
@@ -2647,6 +2674,7 @@ function spawnProjectile(origin, target, team, owner, spec = WEAPONS.pulse) {
 }
 function fireActor(actor, target) {
   const spec = WEAPONS[actor.weaponType || 'pulse'];
+  if (actor.player && actor.fireCooldown <= 0 && actor.ink < spec.ink) sfx.empty();
   if (actor.fireCooldown > 0 || actor.ink < spec.ink || !actor.group.visible) return;
   if (actor.diving || actor.frozen > 0 || actor.drinking > 0) return;
   const character = actor.group.userData.character;
@@ -2664,6 +2692,7 @@ function fireActor(actor, target) {
     }
   }
   actor.fireCooldown = actor.player ? spec.cooldown : spec.botCooldown * (0.8 + Math.random() * 0.5);
+  sfx.shot(spec.id, actor.player ? null : sfx.spatial(actor.position), actor.player);
   actor.ink = Math.max(0, actor.ink - spec.ink * (actor.player ? 1 : 0.86));
   actor.recoil = (actor.player ? 0.22 : 0.095) * (spec.cooldown > 0.3 ? 2.2 : 1);
   actor.group.userData.shotTimer = 0.30;
@@ -2716,6 +2745,7 @@ function removeProjectile(index) {
   projectiles.splice(index, 1);
 }
 function respawnActor(actor) {
+  if (actor.player) sfx.respawn();
   const sign = actor.team === BLUE ? 1 : -1;
   const side = actor.variation % 2 === 0 ? -1 : 1;
   actor.position.set(side * (3.5 + actor.variation * 1.15), 0, sign * (SPAWN_Z - 1.5 + Math.random() * 2.6));
@@ -2761,7 +2791,7 @@ function burstActor(actor, source) {
   }
   pixelBurst.spawn(actor.position, palette, { count: Math.round(190 * Math.max(0.5, fxScale)), push, floorAt: paintSurfaceHeight });
   spawnHitBurst(new THREE.Vector3(actor.position.x, actor.position.y + 1.0, actor.position.z), actor.team, 2.2);
-  playPop(1.6);
+  sfx.eliminate(actor.player ? null : sfx.spatial(actor.position), actor.player);
   if (camera.position.distanceTo(actor.position) < 20) cameraShake = Math.max(cameraShake, 0.14);
   actor.group.visible = false;
   if (actor.shadow) actor.shadow.visible = false;
@@ -2774,6 +2804,7 @@ function damageActor(actor, amount, source) {
   actor.health = Math.max(0, actor.health - amount);
   actor.hitTimer = 0.22;
   actor.regenDelay = 3.2;
+  if (actor.player) sfx.hurt(); else if (source?.player) sfx.hitMarker();
   if (actor.player) {
     updateInk();
     ui.hit.classList.add('visible');
@@ -2891,6 +2922,7 @@ function updateProjectiles(delta) {
       }
     }
     if (hitActor || hitWorld || hitFloor || Math.abs(pos.x) > HALF || Math.abs(pos.z) > HALF || p.life <= 0) {
+      sfx.splat(sfx.spatial(pos), p.splash > 0);
       if ((hitWorld || hitFloor) && p.splash > 0) splashShot(pos, p, null);
       if (!hitActor && Math.abs(pos.x) < HALF && Math.abs(pos.z) < HALF) {
         const wallFace = hitWorld ? paintableWalls.find((wall) =>
@@ -3027,6 +3059,7 @@ function updateDive(actor, delta, wantDive) {
       const floor = actorSurfaceHeight(actor, actor.position.x, actor.position.z);
       spawnSplash(new THREE.Vector3(actor.position.x, floor, actor.position.z), actor.team, floor);
       spawnHitBurst(new THREE.Vector3(actor.position.x, floor + 0.2, actor.position.z), actor.team, 0.9);
+      sfx.diveIn(actor.player ? null : sfx.spatial(actor.position));
       if (actor.player) { playPop(0.9); showToast('INK DIVE  /  HOLD TO SURF'); }
     } else if (wantDive && actor.player && !friendly && !diveWarned) {
       diveWarned = true;
@@ -3037,6 +3070,7 @@ function updateDive(actor, delta, wantDive) {
     const floor = actorSurfaceHeight(actor, actor.position.x, actor.position.z);
     spawnSplash(new THREE.Vector3(actor.position.x, floor, actor.position.z), actor.team, floor);
     spawnMotionSpray(actor, 6, 1.5);
+    sfx.diveOut(actor.player ? null : sfx.spatial(actor.position));
     if (actor.player) { playPop(0.7); cameraShake = Math.max(cameraShake, 0.06); }
   }
   if (!wantDive) diveWarned = false;
@@ -3203,7 +3237,7 @@ function updatePlayer(delta) {
         player.velocity.z = dashDirection.z * 19.5;
         spawnMotionSpray(player, 10, 2.0);
         cameraShake = Math.max(cameraShake, 0.1);
-        playPop(1.1);
+        sfx.dash();
         showToast(friendlyDash ? 'INK DASH  /  FREE ON YOUR INK' : 'DASH');
       }
     }
@@ -3223,6 +3257,7 @@ function updatePlayer(delta) {
         : move.clone().normalize();
       if (direction.lengthSq() < 0.01) direction.set(Math.sin(yaw), 0, -Math.cos(yaw));
       player.sliding = true;
+      sfx.slide();
       player.slideTimer = 1.24 + (hasFriendlyInkUnderfoot(player.position.x, player.position.z, BLUE) ? 0.5 : 0);
       player.slideCooldown = 1.12;
       player.slideDirection.copy(direction);
@@ -3257,6 +3292,7 @@ function updatePlayer(delta) {
     player.sliding = false;
     player.grounded = false;
     player.verticalVelocity = 8.45 + (sprintRequested && moving ? 0.82 : 0) + (slideJump ? 0.58 : 0);
+      sfx.jump();
     if ((sprintRequested || slideJump) && player.velocity.lengthSq() > 0.1) {
       const carry = slideJump ? 1.12 : 1.055;
       player.velocity.multiplyScalar(carry);
@@ -3339,6 +3375,7 @@ function updatePlayer(delta) {
     if (player.position.y <= baseY) {
       if (player.verticalVelocity < -2.8) {
         player.landImpact = clamp(Math.abs(player.verticalVelocity) * 0.075, 0.18, 1);
+      sfx.land(player.landImpact);
         spawnSplash(new THREE.Vector3(player.position.x, baseY, player.position.z), BLUE, baseY);
         spawnHitBurst(new THREE.Vector3(player.position.x, baseY + 0.10, player.position.z), BLUE, 0.72);
         cameraShake = Math.max(cameraShake, player.landImpact * 0.22);
@@ -3411,14 +3448,20 @@ function animateActor(actor, moving, delta = 0.016) {
 
   if (c.animator && actor.group.visible) {
     // Distant bots skip the weapon-grip IK and finger pass.
-    const detail = actor.player || camera.position.distanceToSquared(actor.group.position) < 1444 ? 1 : 0;
-    c.animator.update(delta, actor, c.weapon, {
-      weaponBlend: c.weaponBlend,
-      shotTimer: shot,
-      shooting: clamp(shot / 0.30, 0, 1),
-      isPlayer: actor.player,
-      drink: actor.drinkBlend || 0
-    }, detail);
+    const detail = actor.player || camera.position.distanceToSquared(actor.group.position) < (quality.lite ? 480 : 1444) ? 1 : 0;
+    // Cheap tiers update far-away bots only every third frame (with the accumulated time step).
+    actor.skipDt = (actor.skipDt || 0) + delta;
+    const farSq = camera.position.distanceToSquared(actor.group.position);
+    if (!quality.cheap || actor.player || farSq < 484 || delta === 0 || (actor.skipTick = ((actor.skipTick || 0) + 1) % 3) === 0) {
+      c.animator.update(delta === 0 ? 0 : actor.skipDt, actor, c.weapon, {
+        weaponBlend: c.weaponBlend,
+        shotTimer: shot,
+        shooting: clamp(shot / 0.30, 0, 1),
+        isPlayer: actor.player,
+        drink: actor.drinkBlend || 0
+      }, detail);
+      actor.skipDt = 0;
+    }
   }
 
   actor.recoil = Math.max(0, (actor.recoil || 0) - delta * 2.8);
@@ -3469,7 +3512,8 @@ const items = createItems({
   getYaw: () => yaw,
   addShake: (amount) => { cameraShake = Math.max(cameraShake, amount); },
   onInventory: renderInventory,
-  updateHud: updateInk
+  updateHud: updateInk,
+  sfx
 });
 setWeapon(player, 'pulse');
 for (const bot of [...blueBots, ...orangeBots]) setWeapon(bot, BOT_WEAPONS[bot.variation % BOT_WEAPONS.length]);
@@ -3574,9 +3618,9 @@ function updateCamera(delta) {
   const right = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw)).normalize();
   const sliding = !!player.sliding;
   const diving = !!player.diving;
-  const target = player.position.clone().add(new THREE.Vector3(0, diving ? 0.62 : (sliding ? 0.98 : 1.38), 0));
-  const distance = diving ? 4.7 : (sliding ? 5.25 : 6.35);
-  const height = diving ? 1.2 : (sliding ? 1.48 : 2.18);
+  const target = player.position.clone().add(new THREE.Vector3(0, diving ? 0.6 : (sliding ? 0.95 : 1.42), 0));
+  const distance = diving ? 3.3 : (sliding ? 3.7 : (isTouch ? 3.9 : 4.3));
+  const height = diving ? 0.95 : (sliding ? 1.2 : 1.55);
   const shoulder = 0.48;
   const lateralVelocity = player.velocity.x * right.x + player.velocity.z * right.z;
   const forwardVelocity = player.velocity.x * forward.x + player.velocity.z * forward.z;
@@ -3602,7 +3646,7 @@ function updateCamera(delta) {
     .add(new THREE.Vector3(0, 0.10 - pitch * 4.8 + cameraRecoil * 2.0, 0));
   cameraRecoil = Math.max(0, cameraRecoil - delta * 0.22);
   camera.lookAt(lookTarget);
-  const wantedFov = diving ? 76 : (sliding ? 79 : (player.sprinting || player.flow > 0 ? 72 : 65));
+  const wantedFov = diving ? 66 : (sliding ? 70 : (player.sprinting || player.flow > 0 ? 62 : 56));
   camera.fov = THREE.MathUtils.damp(camera.fov, wantedFov, sliding ? 7.2 : 8.5, delta);
   camera.updateProjectionMatrix();
 }
@@ -3649,6 +3693,7 @@ function formatTime(seconds) {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
 function finishMatch() {
+  sfx.matchEnd(true);
   ended = true;
   gameStarted = false;
   const score = updateScore();
@@ -3683,9 +3728,9 @@ function resetPaint() {
   }
   drawArenaBaseArtwork(paintCtx);
   drawExpansionArtwork(paintCtx);
-  paintTexture.needsUpdate = true;
+  markPaint(paintTexture);
   raisedPaintCtx.clearRect(0, 0, 1024, 1024);
-  raisedPaintTexture.needsUpdate = true;
+  markPaint(raisedPaintTexture);
   paintRoughnessCtx.fillStyle = '#f4f4f4';
   paintRoughnessCtx.fillRect(0, 0, 1024, 1024);
   paintHeightCtx.fillStyle = '#080808';
@@ -3697,9 +3742,9 @@ function resetPaint() {
     wetPools[team].count = 0;
     wetPools[team].visible = false;
   }
-  paintRoughnessTexture.needsUpdate = true;
-  paintHeightTexture.needsUpdate = true;
-  paintClearcoatTexture.needsUpdate = true;
+  markPaint(paintRoughnessTexture);
+  markPaint(paintHeightTexture);
+  markPaint(paintClearcoatTexture);
   seedArea(BLUE, 0, SPAWN_Z - 0.5);
   seedArea(ORANGE, 0, -SPAWN_Z + 0.5);
   seedArea(BLUE, 0, SPAWN_Z - 9);
@@ -3872,7 +3917,135 @@ function pauseGame() {
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
-$('start-button').addEventListener('click', startGame);
+// ---- main menu ---------------------------------------------------------------------------
+// Game modes announce themselves with a cancelable `tint3d:play` event so other systems (for
+// example the Battle Royale mode) can claim a mode: call event.preventDefault() in your listener.
+function requestPlay(mode) {
+  const event = new CustomEvent('tint3d:play', { detail: { mode }, cancelable: true });
+  window.dispatchEvent(event);
+  return !event.defaultPrevented;
+}
+$('start-button').addEventListener('click', () => { if (requestPlay('regular')) startGame(); });
+document.getElementById('mode-royale')?.addEventListener('click', () => {
+  if (requestPlay('battle-royale')) showToast('BATTLE ROYALE  /  NOT CONNECTED YET');
+});
+const menuName = document.getElementById('menu-name');
+if (menuName) {
+  try { menuName.value = localStorage.getItem('tint3d.name') || ''; } catch { /* optional */ }
+  menuName.addEventListener('input', () => {
+    const value = menuName.value.trim().toUpperCase().slice(0, 12);
+    try { localStorage.setItem('tint3d.name', value); } catch { /* optional */ }
+    player.displayName = value || 'YOU';
+  });
+}
+function syncMenuButtons() {
+  const gfx = document.getElementById('menu-gfx');
+  const snd = document.getElementById('menu-sound');
+  if (gfx) gfx.textContent = 'GRAPHICS · ' + quality.label;
+  if (snd) snd.textContent = soundOn ? 'SOUND ON' : 'SOUND OFF';
+  const sens = document.getElementById('menu-sens');
+  if (sens) sens.textContent = 'LOOK ' + lookSens.toFixed(1) + '×';
+}
+document.getElementById('menu-gfx')?.addEventListener('click', () => { document.getElementById('quality-toggle')?.click(); syncMenuButtons(); });
+document.getElementById('menu-sound')?.addEventListener('click', () => { document.getElementById('sound-toggle')?.click(); syncMenuButtons(); });
+document.getElementById('menu-sens')?.addEventListener('click', () => {
+  const steps = [1, 1.4, 1.8, 2.4, 3];
+  lookSens = steps[(steps.findIndex((v) => Math.abs(v - lookSens) < 0.05) + 1) % steps.length];
+  try { localStorage.setItem('tint3d.sens', String(lookSens)); } catch { /* optional */ }
+  syncMenuButtons();
+});
+syncMenuButtons();
+window.tint3d = Object.assign(window.tint3d || {}, { startRegularMatch: () => startGame(), requestPlay });
+function menuOpen() {
+  return !gameStarted && !introActive && !document.body.classList.contains('splash-on') && !ui.start.classList.contains('hidden');
+}
+// ---- compact HUD extras: compass strip and squad chips -----------------------------------------
+const hudCompass = document.getElementById('compass');
+const chipYou = document.getElementById('chip-you');
+const chipRival = document.getElementById('chip-rival');
+const chipSplats = document.getElementById('chip-splats');
+let hudClock = 0;
+if (quality.profile.software) {
+  setTimeout(() => showToast('SOFTWARE GRAPHICS DETECTED  /  TURN ON BROWSER HARDWARE ACCELERATION'), 6000);
+}
+let miniFrame = 0;
+let fpsClock = 0;
+function updateHudExtras(delta) {
+  sfx.update(delta, {
+    playing: gameStarted && !paused && !ended,
+    moving: gameStarted && !paused && player.grounded && !player.sliding && !player.diving && Math.hypot(player.velocity.x, player.velocity.z) > 2.2,
+    speed: Math.hypot(player.velocity.x, player.velocity.z),
+    onInk: hasFriendlyInkUnderfoot(player.position.x, player.position.z, player.team),
+    health: player.health
+  });
+  paintUploadClock += delta;
+  if (paintDirty.size && (!quality.cheap || paintUploadClock > 0.25)) {
+    for (const texture of paintDirty) texture.needsUpdate = true;
+    paintDirty.clear();
+    paintUploadClock = 0;
+  }
+  cullClock += delta;
+  if (cullClock > 0.4) {
+    cullClock = 0;
+    // Cheap tiers do not draw scenery more than 55 m away (software rendering pays for every triangle).
+    const limit = quality.cheap ? 55 * 55 : Infinity;
+    for (const model of kenneyModels) model.visible = camera.position.distanceToSquared(model.position) < limit;
+  }
+  fpsClock += delta;
+  if (fpsClock > 1) {
+    fpsClock = 0;
+    const gfx = document.getElementById('quality-toggle');
+    if (gfx) gfx.textContent = 'GFX ' + quality.label + ' · ' + Math.round(quality.fps || 0) + ' FPS';
+    // Cheap tiers also hide the extra character geometry (hair, beards, ink tanks) on bots.
+    for (const actor of actors) {
+      if (actor.player) continue;
+      const op = actor.group.userData.character?.operator;
+      if (!op) continue;
+      if (op.hairMesh) op.hairMesh.visible = !quality.cheap;
+      if (op.beardMesh) op.beardMesh.visible = !quality.cheap;
+      if (op.tank) op.tank.visible = !quality.cheap;
+    }
+  }
+  hudClock += delta;
+  if (hudClock < 0.066 || !gameStarted) return;
+  hudClock = 0;
+  if (hudCompass) {
+    const heading = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
+    let html = '';
+    for (let k = 0; k < 24; k++) {
+      const deg = k * 15;
+      const diff = ((deg - heading + 540) % 360) - 180;
+      if (Math.abs(diff) > 62) continue;
+      const label = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[deg] ?? (deg % 45 === 0 ? String(deg) : '');
+      const cardinal = deg % 90 === 0;
+      html += `<span class="${cardinal ? 'c' : ''}" style="left:${50 + (diff / 62) * 50}%">${label || '·'}</span>`;
+    }
+    hudCompass.innerHTML = html;
+  }
+  let you = 0;
+  let rival = 0;
+  for (const actor of actors) { if (actor.respawn > 0) continue; if (actor.team === player.team) you++; else rival++; }
+  if (chipYou) chipYou.textContent = String(you);
+  if (chipRival) chipRival.textContent = String(rival);
+  if (chipSplats) chipSplats.textContent = String(player.eliminations || 0);
+}
+let menuTime = 0;
+const menuTarget = new THREE.Vector3();
+const menuDesired = new THREE.Vector3();
+// While the menu is open the live operator poses in the arena, orbited by a slow cinematic camera.
+function updateMenuCamera(delta) {
+  menuTime += delta;
+  for (const actor of actors) {
+    if (actor.group.visible && actor.position.distanceToSquared(player.position) < 900) animateActor(actor, 0, delta);
+  }
+  const angle = 0.5 + Math.sin(menuTime * 0.33) * 0.38;
+  menuTarget.set(player.position.x, player.position.y + 1.15, player.position.z);
+  menuDesired.set(player.position.x + Math.sin(angle) * 3.7, player.position.y + 1.3, player.position.z - Math.cos(angle) * 3.7);
+  camera.position.lerp(menuDesired, 1 - Math.exp(-4 * delta));
+  camera.lookAt(menuTarget);
+  if (Math.abs(camera.fov - 36) > 0.05) { camera.fov += (36 - camera.fov) * Math.min(1, delta * 4); camera.updateProjectionMatrix(); }
+  if (Math.floor(menuTime * 2) !== Math.floor((menuTime - delta) * 2)) syncMenuButtons();
+}
 $('resume-button').addEventListener('click', () => {
   if (ended) return;
   paused = false;
@@ -3884,6 +4057,7 @@ $('restart-button').addEventListener('click', resetMatch);
 $('play-again-button').addEventListener('click', resetMatch);
 $('sound-toggle').addEventListener('click', (event) => {
   soundOn = !soundOn;
+  try { localStorage.setItem('tint3d.sound', soundOn ? '1' : '0'); } catch { /* optional */ }
   event.currentTarget.classList.toggle('active', soundOn);
   event.currentTarget.textContent = soundOn ? '♫' : '♪';
   playPop(0.8);
@@ -3900,8 +4074,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('mousemove', (event) => {
   if (document.pointerLockElement && gameStarted) {
-    yaw += event.movementX * 0.00235;
-    pitch = clamp(pitch + event.movementY * 0.00165, -0.95, 0.68);
+    yaw += event.movementX * 0.00235 * lookSens;
+    pitch = clamp(pitch + event.movementY * 0.00165 * lookSens, -0.95, 0.68);
   }
 });
 document.addEventListener('keydown', (event) => {
@@ -3942,8 +4116,8 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (!isTouch || !state || state.type !== 'look') return;
   const dx = event.clientX - state.x;
   const dy = event.clientY - state.y;
-  yaw += dx * 0.0046;
-  pitch = clamp(pitch + dy * 0.0034, -0.95, 0.68);
+  yaw += dx * 0.0046 * lookSens;
+  pitch = clamp(pitch + dy * 0.0034 * lookSens, -0.95, 0.68);
   state.x = event.clientX;
   state.y = event.clientY;
 });
@@ -4010,8 +4184,8 @@ fireButton.addEventListener('pointerdown', (event) => {
 });
 fireButton.addEventListener('pointermove', (event) => {
   if (!firePointer || firePointer.id !== event.pointerId) return;
-  yaw += (event.clientX - firePointer.x) * 0.0052;
-  pitch = clamp(pitch + (event.clientY - firePointer.y) * 0.0038, -0.95, 0.68);
+  yaw += (event.clientX - firePointer.x) * 0.0052 * lookSens;
+  pitch = clamp(pitch + (event.clientY - firePointer.y) * 0.0038 * lookSens, -0.95, 0.68);
   firePointer.x = event.clientX;
   firePointer.y = event.clientY;
 });
@@ -4066,6 +4240,7 @@ $('btn-dash').addEventListener('pointerdown', (event) => {
 });
 
 function animate() {
+  if (window.__brActive) { requestAnimationFrame(animate); return; }
   requestAnimationFrame(animate);
   const delta = document.body.classList.contains('portrait') ? 0 : Math.min(clock.getDelta(), 0.04);
   matchIntro.update(delta);
@@ -4082,12 +4257,14 @@ function animate() {
     updateProjectiles(delta);
     if (timeLeft <= 0) finishMatch();
   } else {
-    if (!introActive) updateCamera(delta);
+    if (menuOpen()) updateMenuCamera(delta);
+    else if (!introActive) updateCamera(delta);
+    updateHudExtras(delta);
     if (!paused) updateProjectiles(delta);
   }
   updateParticles(delta);
   updateRagdolls(delta);
-  updateMinimap(delta);
+  if (!quality.lite || (miniFrame = (miniFrame + 1) % 3) === 0) updateMinimap(delta);
   if (toastTimer > 0) {
     toastTimer -= delta;
     if (toastTimer <= 0) ui.toast.classList.remove('show');
@@ -4147,3 +4324,11 @@ updateInk();
 ui.timer.textContent = formatTime(timeLeft);
 showToast('BREAKWATER  /  TRAINING YARD');
 animate();
+
+
+// Battle Royale: the menu's BATTLE ROYALE button fires 'tint3d:play' with mode 'battle-royale'; the mode lives in src/br/game (lazy-loaded).
+window.addEventListener('tint3d:play', (ev) => {
+  if (!ev.detail || ev.detail.mode !== 'battle-royale') return;
+  ev.preventDefault();
+  import('./br/game/index.js').then((mod) => mod.startBattleRoyale()).catch((err) => { console.error('[BR] failed to start', err); });
+});
