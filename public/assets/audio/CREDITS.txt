@@ -1,0 +1,5 @@
+Tint3d sound effects and jingles
+
+All audio files in this folder come from Kenney (www.kenney.nl) asset packs released under CC0 1.0 (public domain):
+  Sci-Fi Sounds, Impact Sounds, Interface Sounds, Digital Audio, RPG Audio, Music Jingles.
+Original licence texts are in the licenses/ folder. No attribution is required, but it is given here with thanks.
