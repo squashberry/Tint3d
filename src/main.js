@@ -12,6 +12,7 @@ import { createPixelBurst } from './gameplay/burst.js';
 import { QualityManager, isWeakGpu } from './graphics/quality.js';
 import { MatchIntro } from './intro/matchIntro.js';
 import { createSfx } from './audio/sfx.js';
+import { library } from './audio/library.js';
 
 // Paint canvases are uploaded to the GPU lazily: instantly on normal tiers, at ~4 Hz on cheap tiers.
 const paintDirty = new Set();
@@ -2588,28 +2589,13 @@ function showToast(message) {
   toastTimer = 1.5;
 }
 const _listenerRight = new THREE.Vector3();
+library.configure({ isOn: () => soundOn, isCheap: () => quality.cheap });
 const sfx = createSfx({
-  getContext: () => { audioContext ||= new AudioContext(); if (audioContext.state === 'suspended') audioContext.resume(); return audioContext; },
-  isOn: () => soundOn,
-  isCheap: () => quality.cheap,
   listener: () => ({ position: camera.position, right: _listenerRight.setFromMatrixColumn(camera.matrixWorld, 0) })
 });
 document.addEventListener('pointerdown', (event) => { if (event.target.closest?.('button, .mode-tile')) sfx.click(); }, true);
 function playPop(power = 1) {
-  if (!soundOn) return;
-  try {
-    audioContext ||= new AudioContext();
-    const osc = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(380 + power * 95, audioContext.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(135, audioContext.currentTime + 0.11);
-    gain.gain.setValueAtTime(0.035, audioContext.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.12);
-    osc.connect(gain).connect(audioContext.destination);
-    osc.start();
-    osc.stop(audioContext.currentTime + 0.13);
-  } catch { /* Optional sound; gameplay does not depend on audio. */ }
+  sfx.pop(power);
 }
 function getAimPoint() {
   // Raycast from the current rendered camera transform, including same-frame
@@ -4058,6 +4044,7 @@ $('play-again-button').addEventListener('click', resetMatch);
 $('sound-toggle').addEventListener('click', (event) => {
   soundOn = !soundOn;
   try { localStorage.setItem('tint3d.sound', soundOn ? '1' : '0'); } catch { /* optional */ }
+  if (soundOn) library.warm();
   event.currentTarget.classList.toggle('active', soundOn);
   event.currentTarget.textContent = soundOn ? '♫' : '♪';
   playPop(0.8);
