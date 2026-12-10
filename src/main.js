@@ -4227,6 +4227,7 @@ $('btn-dash').addEventListener('pointerdown', (event) => {
 });
 
 function animate() {
+  if (window.__brActive) { requestAnimationFrame(animate); return; }
   requestAnimationFrame(animate);
   const delta = document.body.classList.contains('portrait') ? 0 : Math.min(clock.getDelta(), 0.04);
   matchIntro.update(delta);
@@ -4310,3 +4311,11 @@ updateInk();
 ui.timer.textContent = formatTime(timeLeft);
 showToast('BREAKWATER  /  TRAINING YARD');
 animate();
+
+
+// Battle Royale: the menu's BATTLE ROYALE button fires 'tint3d:play' with mode 'battle-royale'; the mode lives in src/br/game (lazy-loaded).
+window.addEventListener('tint3d:play', (ev) => {
+  if (!ev.detail || ev.detail.mode !== 'battle-royale') return;
+  ev.preventDefault();
+  import('./br/game/index.js').then((mod) => mod.startBattleRoyale()).catch((err) => { console.error('[BR] failed to start', err); });
+});
