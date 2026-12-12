@@ -1,0 +1,86 @@
+// Input for battle royale: keyboard + mouse (pointer lock) and a touch layout (stick, look pad, action buttons).
+// Output state `s` is consumed by index.js every frame and copied into sim.player.cmd.
+
+export class BRControls {
+  constructor(canvas, container, isTouch) {
+    this.canvas = canvas;
+    this.isTouch = isTouch;
+    this.s = { yaw: 0, pitch: -0.2, mx: 0, mz: 0, fire: false, jump: false, sprint: false, reload: false, interact: false, slot: null, slotDelta: 0, use: null, map: false, aim: false, dive: false, boost: false, pickup: false };
+    this.keys = new Set();
+    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false };
+    this.sens = 0.0022;
+    this.locked = false;
+    this._bind();
+    if (isTouch) this._touch(container);
+  }
+  _bind() {
+    const k = this.keys;
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      k.add(e.code);
+      if (e.code === 'KeyF' || e.code === 'KeyE') this.once.interact = true;
+      if (e.code === 'KeyR') this.once.reload = true;
+      if (e.code === 'KeyM' || e.code === 'Tab') { this.once.map = true; e.preventDefault(); }
+      const m = /^Digit([1-5])$/.exec(e.code);
+      if (m) this.once.slot = +m[1] - 1;
+      const heals = { KeyZ: 'bandage', KeyX: 'medkit', KeyC: 'miniShield', KeyV: 'bigShield', KeyB: 'slurp' };
+      if (heals[e.code]) this.once.use = heals[e.code];
+      if (e.code === 'Enter') this.once.respawn = true;
+      if (e.code === 'Space') e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => k.delete(e.code));
+    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === this.canvas; });
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      this.s.yaw -= e.movementX * this.sens;
+      this.s.pitch = Math.max(-1.45, Math.min(1.45, this.s.pitch - e.movementY * this.sens));
+    });
+    this.canvas.addEventListener('mousedown', (e) => { if (!this.locked) { this.canvas.requestPointerLock?.(); return; } if (e.button === 0) this.s.fire = true; if (e.button === 2) this.s.aim = true; });
+    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.s.fire = false; if (e.button === 2) this.s.aim = false; });
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('wheel', (e) => { if (this.locked) this.once.slotDelta += e.deltaY > 0 ? 1 : -1; }, { passive: true });
+  }
+  _touch(container) {
+    const root = document.createElement('div');
+    root.className = 'brt';
+    root.innerHTML = '<div class="brt-stick"><i></i></div><div class="brt-look"></div>' +
+      ['FIRE:fire', 'JUMP:jump', 'RELOAD:reload', 'USE:interact', 'RUN:sprint', 'HEAL:heal', 'MAP:map'].map((b) => `<button data-b="${b.split(':')[1]}">${b.split(':')[0]}</button>`).join('');
+    container.appendChild(root);
+    const stick = root.querySelector('.brt-stick'), knob = stick.querySelector('i'), look = root.querySelector('.brt-look');
+    let sid = null, lid = null, sc = null, lp = null;
+    stick.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sid = t.identifier; const r = stick.getBoundingClientRect(); sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; e.preventDefault(); }, { passive: false });
+    window.addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === sid && sc) { let dx = (t.clientX - sc.x) / 55, dy = (t.clientY - sc.y) / 55; const n = Math.hypot(dx, dy); if (n > 1) { dx /= n; dy /= n; } this.s.mx = dx; this.s.mz = -dy; this.s.sprint = n > 0.95; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; }
+        if (t.identifier === lid && lp) { this.s.yaw -= (t.clientX - lp.x) * 0.0055; this.s.pitch = Math.max(-1.45, Math.min(1.45, this.s.pitch - (t.clientY - lp.y) * 0.0055)); lp = { x: t.clientX, y: t.clientY }; }
+      }
+    }, { passive: true });
+    const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.s.mx = 0; this.s.mz = 0; this.s.sprint = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
+    window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
+    look.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lp = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });
+    let healIdx = 0; const healOrder = ['bandage', 'medkit', 'miniShield', 'bigShield', 'slurp'];
+    root.querySelectorAll('button').forEach((b) => {
+      const id = b.dataset.b;
+      const down = (e) => { e.preventDefault(); if (id === 'fire') this.s.fire = true; else if (id === 'jump') this.s.jump = true; else if (id === 'sprint') this.s.sprint = !this.s.sprint; else if (id === 'interact') this.once.interact = true; else if (id === 'reload') this.once.reload = true; else if (id === 'map') this.once.map = true; else if (id === 'heal') { this.once.use = healOrder[healIdx++ % 5]; } };
+      const up = () => { if (id === 'fire') this.s.fire = false; if (id === 'jump') this.s.jump = false; };
+      b.addEventListener('touchstart', down, { passive: false }); b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
+    });
+    this.touchRoot = root;
+  }
+  // snapshot for this frame; one-shot flags are returned and cleared
+  poll() {
+    const k = this.keys, s = this.s;
+    if (!this.isTouch) {
+      s.mx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+      s.mz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+      s.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
+      s.jump = k.has('Space');
+    }
+    s.dive = k.has('ShiftLeft') || s.mz > 0.5;
+    s.boost = k.has('ShiftLeft');
+    const o = { ...this.once };
+    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false };
+    return { ...s, ...o };
+  }
+  dispose() { this.touchRoot?.remove(); }
+}

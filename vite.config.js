@@ -12,6 +12,7 @@ export default defineConfig({
         // Splat Island free-fly preview: /Tint3d/map.html
         splatIsland: fileURLToPath(new URL('./map.html', import.meta.url)),
         // INKFORGE deployment experience preview: /Tint3d/deploy.html
+        battleRoyale: fileURLToPath(new URL('./br.html', import.meta.url)),
         inkforgeDeploy: fileURLToPath(new URL('./deploy.html', import.meta.url))
       }
     }
