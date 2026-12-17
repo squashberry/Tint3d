@@ -3942,6 +3942,11 @@ document.getElementById('menu-sens')?.addEventListener('click', () => {
 });
 syncMenuButtons();
 window.tint3d = Object.assign(window.tint3d || {}, { startRegularMatch: () => startGame(), requestPlay });
+// Class-based game state so the HUD never depends on :has() support (older phone browsers lack it).
+const syncPlayingClass = () => document.body.classList.toggle('in-game', ui.start.classList.contains('hidden'));
+new MutationObserver(syncPlayingClass).observe(ui.start, { attributes: true, attributeFilter: ['class'] });
+syncPlayingClass();
+document.getElementById('sound-toggle')?.parentElement?.classList.add('keep-actions');
 function menuOpen() {
   return !gameStarted && !introActive && !document.body.classList.contains('splash-on') && !ui.start.classList.contains('hidden');
 }

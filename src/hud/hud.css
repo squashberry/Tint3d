@@ -47,3 +47,13 @@ body.touch-device .item-slot { width: 36px !important; height: 36px !important; 
 body.touch-device .item-slot span { display: none !important; }
 body.touch-device .compass { top: 30px; width: min(240px, 34vw); }
 @media (max-height: 420px) { .match-hud { zoom: .5; } .radar-card { width: 96px !important; height: 96px !important; } body.touch-device .item-tray { bottom: 118px !important; } }
+
+
+/* ===== No-:has() fallbacks: state comes from body.in-game (set by JS) ===== */
+body.touch-device.in-game .mobile-controls { display: block !important; }
+body.in-game .item-tray { display: flex; }
+body.in-game .compass { display: block; }
+body.in-game .squad-chips { display: flex; }
+.topbar > *:not(.keep-actions) { display: none !important; }
+body:not(.in-game) .match-hud, body:not(.in-game) .topbar, body:not(.in-game) .crosshair { opacity: 0; pointer-events: none; }
+body.in-game.cine-on .mobile-controls { display: none !important; }
