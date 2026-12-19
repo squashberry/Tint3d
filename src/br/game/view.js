@@ -96,7 +96,7 @@ export class BRView {
     const sc = this.sun.shadow.camera; sc.left = -170; sc.right = 170; sc.top = 170; sc.bottom = -170; sc.near = 10; sc.far = 1400;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.4;
     this.scene.add(this.sun, this.sun.target);
-    this.isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(hover: hover)').matches);
+    this.isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; // same test as the arena
     this.quality = new QualityManager({ renderer: this.renderer, scene: this.scene, camera: this.camera, sun: this.sun, isTouch: this.isTouch, onFx: () => {} });
     this.scene.add(island.group); island.configureCamera(this.camera);
     this.sfx = new SFX();
