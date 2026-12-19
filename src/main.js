@@ -4322,5 +4322,7 @@ animate();
 window.addEventListener('tint3d:play', (ev) => {
   if (!ev.detail || ev.detail.mode !== 'battle-royale') return;
   ev.preventDefault();
+  // go fullscreen right inside the click (the loading takes seconds and would lose the user gesture)
+  try { const el = document.documentElement; const rq = el.requestFullscreen || el.webkitRequestFullscreen; if (rq && !document.fullscreenElement) { const pr = rq.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(() => {}); } } catch (e) { /* fullscreen unsupported */ }
   import('./br/game/index.js').then((mod) => mod.startBattleRoyale()).catch((err) => { console.error('[BR] failed to start', err); });
 });
