@@ -10,8 +10,11 @@ export class BRControls {
     this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false, slide: false, dash: false };
     this.sens = 0.0022;
     this.locked = false;
+    this.container = container;
     this._bind();
     if (isTouch) this._touch(container);
+    // phones/tablets/laptops that did not report touch up front: build the joystick on the first touch
+    else window.addEventListener('touchstart', () => { if (!this.touchRoot) { this.isTouch = true; this._touch(container); } }, { once: true, passive: true });
   }
   _bind() {
     const k = this.keys;
@@ -51,7 +54,7 @@ export class BRControls {
     container.appendChild(root);
     const stick = root.querySelector('.brt-stick'), knob = stick.querySelector('i'), look = root.querySelector('.brt-look');
     let sid = null, lid = null, sc = null, lp = null;
-    stick.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sid = t.identifier; const r = stick.getBoundingClientRect(); sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; e.preventDefault(); }, { passive: false });
+    stick.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sid = t.identifier; this.stickActive = true; const r = stick.getBoundingClientRect(); sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; e.preventDefault(); }, { passive: false });
     window.addEventListener('touchmove', (e) => {
       if (sid !== null || lid !== null) e.preventDefault();
       for (const t of e.changedTouches) {
@@ -59,14 +62,14 @@ export class BRControls {
         if (t.identifier === lid && lp) { this.s.yaw -= (t.clientX - lp.x) * 0.0055; this.s.pitch = Math.max(-1.45, Math.min(1.45, this.s.pitch - (t.clientY - lp.y) * 0.0055)); lp = { x: t.clientX, y: t.clientY }; }
       }
     }, { passive: false });
-    const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.s.mx = 0; this.s.mz = 0; this.edge = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
+    const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.stickActive = false; this.s.mx = 0; this.s.mz = 0; this.edge = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
     window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
     look.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lp = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });
     let healIdx = 0; const healOrder = ['bandage', 'medkit', 'miniShield', 'bigShield', 'slurp'];
     root.querySelectorAll('button').forEach((b) => {
       const id = b.dataset.b;
-      const down = (e) => { e.preventDefault(); if (id === 'fire') this.s.fire = true; else if (id === 'jump') this.s.jump = true; else if (id === 'sprint') { this.lock = !this.lock; b.style.background = this.lock ? 'rgba(255,255,255,.35)' : ''; } else if (id === 'slide') this.once.slide = true; else if (id === 'dash') this.once.dash = true; else if (id === 'interact') this.once.interact = true; else if (id === 'reload') this.once.reload = true; else if (id === 'map') this.once.map = true; else if (id === 'heal') { this.once.use = healOrder[healIdx++ % 5]; } };
-      const up = () => { if (id === 'fire') this.s.fire = false; if (id === 'jump') this.s.jump = false; };
+      const down = (e) => { e.preventDefault(); if (id === 'fire') this.s.fire = true; else if (id === 'jump') this.jumpBtn = true; else if (id === 'sprint') { this.lock = !this.lock; b.style.background = this.lock ? 'rgba(255,255,255,.35)' : ''; } else if (id === 'slide') this.once.slide = true; else if (id === 'dash') this.once.dash = true; else if (id === 'interact') this.once.interact = true; else if (id === 'reload') this.once.reload = true; else if (id === 'map') this.once.map = true; else if (id === 'heal') { this.once.use = healOrder[healIdx++ % 5]; } };
+      const up = () => { if (id === 'fire') this.s.fire = false; if (id === 'jump') this.jumpBtn = false; };
       b.addEventListener('touchstart', down, { passive: false }); b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
     });
     this.touchRoot = root;
@@ -74,12 +77,11 @@ export class BRControls {
   // snapshot for this frame; one-shot flags are returned and cleared
   poll() {
     const k = this.keys, s = this.s;
-    if (!this.isTouch) {
-      s.mx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
-      s.mz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-      s.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
-      s.jump = k.has('Space');
-    } else s.sprint = !!(this.lock || this.edge);
+    // keyboard and touch can both be active (hybrid devices): keys win while pressed, otherwise the stick drives
+    const kx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0), kz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+    if (kx || kz) { s.mx = kx; s.mz = kz; } else if (!this.stickActive) { s.mx = 0; s.mz = 0; }
+    s.sprint = k.has('ShiftLeft') || k.has('ShiftRight') || !!(this.lock || this.edge);
+    s.jump = k.has('Space') || !!this.jumpBtn;
     s.dive = k.has('ShiftLeft') || s.mz > 0.5;
     s.boost = k.has('ShiftLeft');
     const o = { ...this.once };
