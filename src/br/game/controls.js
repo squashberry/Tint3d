@@ -43,18 +43,20 @@ export class BRControls {
   _touch(container) {
     const root = document.createElement('div');
     root.className = 'brt';
-    root.innerHTML = '<div class="brt-stick"><i></i></div><div class="brt-look"></div>' +
+    if (!document.getElementById('brt-fix')) { const st = document.createElement('style'); st.id = 'brt-fix'; st.textContent = '.br-root,.brt{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.brt-look{position:absolute!important;inset:0!important;width:auto!important;height:auto!important;right:auto!important;top:0!important}.brt-stick,.brt button{z-index:2}'; document.head.appendChild(st); }
+    root.innerHTML = '<div class="brt-look"></div><div class="brt-stick"><i></i></div>' +
       ['FIRE:fire', 'JUMP:jump', 'RELOAD:reload', 'USE:interact', 'RUN:sprint', 'HEAL:heal', 'MAP:map'].map((b) => `<button data-b="${b.split(':')[1]}">${b.split(':')[0]}</button>`).join('');
     container.appendChild(root);
     const stick = root.querySelector('.brt-stick'), knob = stick.querySelector('i'), look = root.querySelector('.brt-look');
     let sid = null, lid = null, sc = null, lp = null;
     stick.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sid = t.identifier; const r = stick.getBoundingClientRect(); sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; e.preventDefault(); }, { passive: false });
     window.addEventListener('touchmove', (e) => {
+      if (sid !== null || lid !== null) e.preventDefault();
       for (const t of e.changedTouches) {
         if (t.identifier === sid && sc) { let dx = (t.clientX - sc.x) / 55, dy = (t.clientY - sc.y) / 55; const n = Math.hypot(dx, dy); if (n > 1) { dx /= n; dy /= n; } this.s.mx = dx; this.s.mz = -dy; this.s.sprint = n > 0.95; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; }
         if (t.identifier === lid && lp) { this.s.yaw -= (t.clientX - lp.x) * 0.0055; this.s.pitch = Math.max(-1.45, Math.min(1.45, this.s.pitch - (t.clientY - lp.y) * 0.0055)); lp = { x: t.clientX, y: t.clientY }; }
       }
-    }, { passive: true });
+    }, { passive: false });
     const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.s.mx = 0; this.s.mz = 0; this.s.sprint = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
     window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
     look.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lp = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });

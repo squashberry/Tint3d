@@ -16,7 +16,7 @@ const TEAMS = {
 };
 const hyp = Math.hypot;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const FACING = typeof window !== 'undefined' && window.BR_FACE !== undefined ? window.BR_FACE : Math.PI;
+const FACING = typeof window !== 'undefined' && window.BR_FACE !== undefined ? window.BR_FACE : 0;
 
 // ------------------------------------------------------------------ procedural meshes
 function build(fn) { const solid = new MeshBuilder(), glow = new MeshBuilder(), glass = new MeshBuilder(); fn(solid, glow, glass); return { solid: solid.vertexCount ? geometryFromBuilder(solid) : null, glow: glow.vertexCount ? geometryFromBuilder(glow) : null, glass: glass.vertexCount ? geometryFromBuilder(glass) : null }; }
@@ -96,7 +96,7 @@ export class BRView {
     const sc = this.sun.shadow.camera; sc.left = -170; sc.right = 170; sc.top = 170; sc.bottom = -170; sc.near = 10; sc.far = 1400;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.4;
     this.scene.add(this.sun, this.sun.target);
-    this.isTouch = matchMedia('(pointer: coarse)').matches;
+    this.isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(hover: hover)').matches);
     this.quality = new QualityManager({ renderer: this.renderer, scene: this.scene, camera: this.camera, sun: this.sun, isTouch: this.isTouch, onFx: () => {} });
     this.scene.add(island.group); island.configureCamera(this.camera);
     this.sfx = new SFX();
@@ -246,7 +246,7 @@ export class BRView {
     for (const v of sim.vehicles) {
       const g = this.vehicleViews.get(v.id); g.visible = v.alive && hyp(v.pos.x - cam.x, v.pos.z - cam.z) < 450; if (!g.visible) continue;
       const bob = Math.sin(this.t * 4 + v.id) * 0.06;
-      g.position.set(v.pos.x, v.pos.y + bob - 0.3, v.pos.z); g.rotation.set(0, v.yaw + Math.PI, -v.speed * 0.004 * (v.input?.steer || 0) * 10);
+      g.position.set(v.pos.x, v.pos.y + bob - 0.3, v.pos.z); g.rotation.set(0, v.yaw, -v.speed * 0.004 * (v.input?.steer || 0) * 10);
     }
     // ground items (pooled meshes, only those near the camera)
     const want = new Map(); let shown = 0;
