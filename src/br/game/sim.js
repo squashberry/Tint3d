@@ -366,15 +366,50 @@ export class BRSim {
     else { dx = c.mx; dz = c.mz; }
     this.autoPickup(a);
     if (a.reloadT > 0) { a.reloadT -= dt; if (a.reloadT <= 0) this._finishReload(a); }
+    // ---- multiplayer movement: any real input = full run speed, sprint, dash (Q), slide (C), buffered/coyote jump, variable jump height
     const n = hyp(dx, dz);
+    const moving = n > 0.12;
+    const mvx = moving ? dx / n : 0, mvz = moving ? dz / n : 0;
     const inWater = this.island.inWater(a.pos.x, a.pos.z);
-    const spd = (c.sprint && n > 0 && !a.using && !inWater ? SPRINT : WALK) * (inWater ? 0.45 : 1) * (a.slowT > 0 ? 0.7 : 1) * (a.using ? 0.6 : 1);
-    a.sprint = spd > WALK + 0.1;
-    const tx = n > 0.01 ? (dx / n) * spd : 0, tz = n > 0.01 ? (dz / n) * spd : 0;
-    const k = Math.min(1, dt * (a.grounded ? 12 : 2.5));
-    a.vel.x = lerp(a.vel.x, tx, k); a.vel.z = lerp(a.vel.z, tz, k);
-    if (a.grounded && c.jump && !a.using) { a.vel.y = JUMP; a.grounded = false; }
-    a.vel.y -= GRAV * dt;
+    a.slideCD = Math.max(0, (a.slideCD || 0) - dt); a.dashT = Math.max(0, (a.dashT || 0) - dt); a.dashCD = Math.max(0, (a.dashCD || 0) - dt);
+    a.landImpact = Math.max(0, (a.landImpact || 0) - dt * 2.5);
+    const firing = !!c.fire, wantSprint = !a.using && !inWater && !!c.sprint, sf = (a.bot ? 0.92 : 1) * (a.slowT > 0 ? 0.7 : 1);
+    if (c.dash) { c.dash = false; if (!a.using && a.dashCD <= 0) { const fx = moving ? mvx : -Math.sin(a.yaw), fz = moving ? mvz : -Math.cos(a.yaw); a.dashT = 0.38; a.dashCD = 2.0; a.sliding = false; a.vel.x = fx * 19.5; a.vel.z = fz * 19.5; this.ev('dash', { a: a.id }); } }
+    if (c.slide) {
+      c.slide = false; const sp = hyp(a.vel.x, a.vel.z);
+      if (!a.sliding && a.slideCD <= 0 && a.grounded && !a.using && (moving || sp > 1)) {
+        let sx = sp > 2 ? a.vel.x / sp : mvx, sz = sp > 2 ? a.vel.z / sp : mvz;
+        if (hyp(sx, sz) < 0.01) { sx = -Math.sin(a.yaw); sz = -Math.cos(a.yaw); }
+        a.sliding = true; a.slideT = 1.24; a.slideCD = 1.12; a.slideDir = { x: sx, z: sz };
+        a.slideSpeed = clamp(Math.max(wantSprint ? 17.0 : 15.3, sp * 1.18), 14.2, 18.2); a.vel.x = sx * a.slideSpeed; a.vel.z = sz * a.slideSpeed;
+        this.ev('slide', { a: a.id });
+      }
+    }
+    a.jumpBuf = c.jump && !a.jumpWas ? 0.17 : Math.max(0, (a.jumpBuf || 0) - dt); a.jumpWas = !!c.jump;
+    a.coyote = a.grounded ? 0.15 : Math.max(0, (a.coyote || 0) - dt);
+    if (a.jumpBuf > 0 && (a.grounded || a.coyote > 0) && !a.using) {
+      const sj = a.sliding; a.sliding = false; a.grounded = false;
+      a.vel.y = 8.45 + (wantSprint && moving ? 0.82 : 0) + (sj ? 0.58 : 0);
+      if ((wantSprint || sj) && hyp(a.vel.x, a.vel.z) > 0.3) { const carry = sj ? 1.12 : 1.055; a.vel.x *= carry; a.vel.z *= carry; const cs = hyp(a.vel.x, a.vel.z); if (cs > 17.2) { a.vel.x *= 17.2 / cs; a.vel.z *= 17.2 / cs; } }
+      a.jumpBuf = 0; a.coyote = 0; a.jumpHold = 0; a.landImpact = 0; this.ev('jumpUp', { a: a.id });
+    }
+    const flow = a.dashT > 0;
+    a.sprint = !a.sliding && wantSprint && moving && !firing && !flow;
+    const target = (flow ? 16.2 : wantSprint && !firing ? 13.8 : a.using ? 3.4 : 8.35) * (inWater ? 0.5 : 1) * sf;
+    if (a.sliding) {
+      a.slideT -= dt;
+      if (moving) { const st = 1 - Math.exp(-2.15 * dt); a.slideDir.x += (mvx - a.slideDir.x) * st; a.slideDir.z += (mvz - a.slideDir.z) * st; const l = hyp(a.slideDir.x, a.slideDir.z) || 1; a.slideDir.x /= l; a.slideDir.z /= l; }
+      a.slideSpeed = clamp(a.slideSpeed * Math.exp(-0.58 * dt), 5.2, 18.8);
+      a.vel.x = a.slideDir.x * a.slideSpeed; a.vel.z = a.slideDir.z * a.slideSpeed;
+      if (a.slideT <= 0 || !a.grounded) a.sliding = false;
+    } else {
+      const tx = mvx * target, tz = mvz * target;
+      if (a.grounded) { const rev = moving && a.vel.x * mvx + a.vel.z * mvz < -0.4; const k = 1 - Math.exp(-(moving ? (rev ? 25 : 17.5) : 14.5) * dt); a.vel.x += (tx - a.vel.x) * k; a.vel.z += (tz - a.vel.z) * k; }
+      else if (moving) { const k = 1 - Math.exp(-3.1 * dt); a.vel.x += (tx - a.vel.x) * k; a.vel.z += (tz - a.vel.z) * k; }
+      else { a.vel.x *= Math.exp(-0.24 * dt); a.vel.z *= Math.exp(-0.24 * dt); }
+    }
+    a.jumpHold = (a.jumpHold || 0) + dt;
+    a.vel.y -= (a.vel.y > 0 ? (c.jump && a.jumpHold < 0.22 ? 12.8 : 20.5) : 27.0) * dt;
     const nx = a.pos.x + a.vel.x * dt, nz = a.pos.z + a.vel.z * dt;
     a.pos.x = nx; a.pos.z = nz; a.pos.y += a.vel.y * dt;
     let ground = Math.max(this.groundY(a.pos.x, a.pos.z), 0.15);
@@ -387,7 +422,7 @@ export class BRSim {
         if (Math.abs(ddx * cs - ddz * sn) < col.hx && Math.abs(ddx * sn + ddz * cs) < col.hz) ground = Math.max(ground, col.y1);
       }
     } else if (a.ghost && a.ghostY != null) ground = Math.max(ground, a.ghostY);
-    if (a.pos.y <= ground) { a.pos.y = lerp(a.pos.y, ground, Math.min(1, dt * 18)); if (a.vel.y < 0) a.vel.y = 0; a.grounded = true; if (Math.abs(a.pos.y - ground) < 0.02) a.pos.y = ground; } else a.grounded = false;
+    if (a.pos.y <= ground) { a.pos.y = lerp(a.pos.y, ground, Math.min(1, dt * 18)); if (a.vel.y < -2.8) { a.landImpact = clamp(Math.abs(a.vel.y) * 0.075, 0.18, 1); this.ev('landHard', { a: a.id, impact: a.landImpact }); } if (a.vel.y < 0) a.vel.y = 0; a.grounded = true; if (Math.abs(a.pos.y - ground) < 0.02) a.pos.y = ground; } else a.grounded = false;
   }
   _pushOut(pos, r, col) {
     if (col.kind === 'circle') { const dx = pos.x - col.x, dz = pos.z - col.z, d = hyp(dx, dz), rr = r + col.r; if (d < rr && d > 1e-4) { pos.x += (dx / d) * (rr - d); pos.z += (dz / d) * (rr - d); } return; }

@@ -190,7 +190,7 @@ export class BRView {
       const face = inVeh && a.vehicle ? a.vehicle.yaw : a.yaw;
       g.rotation.y = face + this.facing;
       rig.actorLike.grounded = a.state === 'ground' ? a.grounded : false;
-      rig.actorLike.aimElevation = a.pitch; rig.actorLike.recoil = Math.max(0, a.fireCD - 0.02) * 0.3;
+      rig.actorLike.sliding = !!a.sliding; rig.actorLike.landImpact = a.landImpact || 0; rig.actorLike.aimElevation = a.pitch; rig.actorLike.recoil = Math.max(0, a.fireCD - 0.02) * 0.3;
       const c = g.userData.character;
       if (c && c.animator) {
         try { const shot = a.fireCD > 0.05 ? 0.3 : 0; c.animator.update(dt, rig.actorLike, c.weapon, { weaponBlend: c.weaponBlend ?? 1, shotTimer: shot, shooting: shot > 0 ? 1 : 0, isPlayer: a.isPlayer, drink: a.using ? 1 : 0 }, hyp(a.pos.x - cam.x, a.pos.z - cam.z) < 38 ? 1 : 0); } catch (e) { /* animation optional */ }
@@ -333,6 +333,7 @@ export class BRView {
     else if (p.state === 'glide') mode = 'glide';
     else if (p.state === 'vehicle') mode = 'vehicle';
     let yaw = look.yaw, pitch = look.pitch, dist = 3.3, height = 1.6, shoulder = 0.65, fov = look.aim ? 52 : 68;
+    if (p.alive && p.state === 'ground' && p.sliding) height = 1.0;
     let pos = p.pos;
     if (mode === 'spectate') { pos = target ? target.pos : (p.deathPos || p.pos); dist = 5.5; shoulder = 0; yaw = this.t * 0.25 + (target ? target.yaw : 0); pitch = -0.35; }
     else if (mode === 'bus') { const b = sim.bus && !sim.bus.over ? sim.bus : sim.pass; if (b) { pos = { x: b.pos.x - b.dir.x * 70, y: b.pos.y + 14, z: b.pos.z - b.dir.z * 70 }; yaw = Math.atan2(b.dir.x, b.dir.z) + Math.PI + Math.sin(this.t * 0.2) * 0.3; pitch = -0.12; dist = 6; shoulder = 12; } }
@@ -350,7 +351,7 @@ export class BRView {
     let intensity = 0, speed = 0;
     if (p.alive && (mode === 'fall' || mode === 'glide')) { speed = hyp(p.vel.x, p.vel.y, p.vel.z) * 3.6; intensity = mode === 'fall' ? clamp(Math.abs(p.vel.y) / 42, 0, 1) : clamp(speed / 120, 0, 0.45); }
     else if (p.alive && mode === 'vehicle' && p.vehicle) { speed = Math.abs(p.vehicle.speed) * 3.6; intensity = clamp((Math.abs(p.vehicle.speed) - 22) / 28, 0, 0.7); }
-    fov += intensity * 24 + (p.state === 'ground' && p.sprint ? 4 : 0);
+    fov += intensity * 24 + (p.state === 'ground' ? (p.sprint ? 4 : 0) + (p.sliding ? 7 : 0) + (p.dashT > 0 ? 9 : 0) : 0);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix();
     const sh = this.shake * 0.35 + intensity * 0.06; this.shake = Math.max(0, this.shake - dt * 1.4);
     cam.rotation.set(pitch + (Math.random() - 0.5) * sh * 0.02, yaw + (Math.random() - 0.5) * sh * 0.02, 0, 'YXZ');

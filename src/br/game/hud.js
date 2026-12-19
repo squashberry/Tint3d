@@ -8,7 +8,7 @@ import { renderMinimap } from '../../maps/splatIsland/index.js';
 
 const RNAME = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
 const HEAL_KEYS = ['bandage', 'medkit', 'miniShield', 'bigShield', 'slurp'];
-const HEAL_KEY_CAP = ['Z', 'X', 'C', 'V', 'B'];
+const HEAL_KEY_CAP = ['Z', 'X', 'V', 'B', 'N'];
 const HEAL_COL = { bandage: '#ff6b6b', medkit: '#ff4d6d', miniShield: '#59b4ff', bigShield: '#2d8cff', slurp: '#ff7be5' };
 
 const ICON = {
@@ -187,7 +187,7 @@ export class BRHud {
       <div class="h-modal" data-k="end"></div>
       <div class="h-map"><canvas width="1024" height="1024"></canvas><div class="lg g"><span><i style="background:#ff3b6b"></i>You</span><span><i style="background:#b36bff"></i>Storm</span><span><i style="background:#fff"></i>Next safe zone</span><span><i style="background:#ffb42e"></i>Vehicles</span><span><i style="background:#ff4d5e"></i>Infested zones</span></div></div>
       <div class="h-start"><div><h1>BATTLE ROYALE</h1><p>100 players · Splat Island</p>
-        <div class="keys"><span><kbd>WASD</kbd> move</span><span><kbd>Shift</kbd> sprint / dive</span><span><kbd>Mouse</kbd> aim · fire</span><span><kbd>Space</kbd> jump / glider</span><span><kbd>F</kbd> interact</span><span><kbd>1-5</kbd> weapons</span><span><kbd>Z X C V B</kbd> heal</span><span><kbd>M</kbd> map</span></div>
+        <div class="keys"><span><kbd>WASD</kbd> move</span><span><kbd>Shift</kbd> sprint</span><span><kbd>C</kbd> slide</span><span><kbd>Q</kbd> dash</span><span><kbd>Mouse</kbd> aim · fire</span><span><kbd>Space</kbd> jump / glider</span><span><kbd>F</kbd> interact</span><span><kbd>1-5</kbd> weapons</span><span><kbd>Z X V B N</kbd> heal</span><span><kbd>M</kbd> map</span></div>
         <span class="go">DROP IN</span></div></div>`;
     container.appendChild(el);
     this.el = el;

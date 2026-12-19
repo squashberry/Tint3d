@@ -4,7 +4,7 @@
 import { WEAPONS, HEALS, ZOMBIES, PLANTS, VEHICLES, MAX_HP } from './data.js';
 
 const hyp = Math.hypot;
-const SPRINT = 8.3;
+const SPRINT = 13.8;
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const faceYaw = (dx, dz) => Math.atan2(-dx, -dz);
 const doorFront = (h) => ({ x: h.x + (h.d / 2 + 2.6) * Math.sin(h.rot), z: h.z + (h.d / 2 + 2.6) * Math.cos(h.rot) });
@@ -210,7 +210,7 @@ function act(sim, a, dt) {
       const st = sim.storm; const sx = st.center.x - p.x, sz = st.center.z - p.z, sd = hyp(sx, sz) || 1;
       const wgt = sim.inStorm(p) ? 0.9 : 0.25;
       const mx = dx + (sx / sd) * wgt, mz = dz + (sz / sd) * wgt; const n = hyp(mx, mz) || 1;
-      c.mx = mx / n; c.mz = mz / n; c.sprint = b.mode === 'flee'; if (sim.r() < 0.01) c.jump = true;
+      c.mx = mx / n; c.mz = mz / n; c.sprint = b.mode === 'flee'; if (sim.r() < 0.01) c.jump = true; if (b.mode === 'flee' && a.grounded && sim.r() < 0.008) c.slide = true;
       a.yaw = faceYaw(c.mx, c.mz);
       if (b.mode === 'flee' && d > 40) b.fleeT = Math.min(b.fleeT, 0.3);
       break;
