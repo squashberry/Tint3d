@@ -10,6 +10,17 @@ import { BRControls } from './controls.js';
 
 let session = null;
 
+// Fullscreen + landscape lock (needs a user gesture; iPhone Safari has no fullscreen API for pages, so it is skipped there).
+export function requestBRFullscreen() {
+  try {
+    const el = document.documentElement;
+    const rq = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (!rq || document.fullscreenElement || document.webkitFullscreenElement) return;
+    const p = rq.call(el, { navigationUI: 'hide' });
+    if (p && p.then) p.then(() => { try { screen.orientation?.lock?.('landscape')?.catch(() => {}); } catch (e) { /* not supported */ } }).catch(() => {});
+  } catch (e) { /* fullscreen unavailable */ }
+}
+
 export async function startBattleRoyale() {
   if (session) return session;
   window.__brActive = true;
@@ -44,7 +55,7 @@ export async function startBattleRoyale() {
     controls.s.pitch = -0.2;
     view.canvas.requestPointerLock?.();
   };
-  hud.onStart(startBus);
+  hud.onStart(() => { requestBRFullscreen(); startBus(); });
   let last = performance.now();
   const loop = (now) => {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -65,7 +76,7 @@ export async function startBattleRoyale() {
     raf = requestAnimationFrame(loop);
   };
   raf = requestAnimationFrame(loop);
-  session = { sim, island, view, hud, controls, stop() { cancelAnimationFrame(raf); controls.dispose(); hud.dispose(); view.dispose(); root.remove(); document.exitPointerLock?.(); window.__brActive = false; session = null; } };
+  session = { sim, island, view, hud, controls, stop() { cancelAnimationFrame(raf); controls.dispose(); hud.dispose(); view.dispose(); root.remove(); document.exitPointerLock?.(); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); try { screen.orientation?.unlock?.(); } catch (e) { /* ignore */ } window.__brActive = false; session = null; } };
   window.__br = session;
   return session;
 }
