@@ -65,7 +65,7 @@ export async function startBattleRoyale() {
       p.yaw = c.yaw; p.pitch = c.pitch;
       const cm = p.cmd;
       cm.mx = c.mx; cm.mz = c.mz; cm.fire = c.fire; cm.jump = c.jump; cm.sprint = c.sprint; cm.dive = c.dive; cm.boost = c.boost; cm.drive = c.mz; cm.steer = c.mx;
-      cm.reload = c.reload; cm.interact = cm.interact || c.interact; cm.slot = c.slot; cm.slotDelta = c.slotDelta; cm.use = c.use;
+      cm.reload = c.reload; cm.slide = cm.slide || c.slide; cm.dash = cm.dash || c.dash; cm.interact = cm.interact || c.interact; cm.slot = c.slot; cm.slotDelta = c.slotDelta; cm.use = c.use;
       if (c.map) hud.toggleMap();
       if (c.respawn && !p.alive && !p.out) sim.requestRespawn(p, 'auto');
       sim.update(Math.min(dt, 0.05));

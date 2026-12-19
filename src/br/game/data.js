@@ -31,9 +31,9 @@ export const HEALS = {
 };
 
 export const ZOMBIES = {
-  walker: { name: 'Walker', hp: 70, speed: 3.1, dmg: 12, rate: 0.9, aggro: 26, coins: [4, 12] },
-  runner: { name: 'Runner', hp: 45, speed: 6.0, dmg: 9, rate: 0.6, aggro: 34, coins: [6, 16] },
-  brute: { name: 'Brute', hp: 260, speed: 3.6, dmg: 30, rate: 1.4, aggro: 30, coins: [20, 45] }
+  walker: { name: 'Walker', hp: 70, speed: 3.6, dmg: 12, rate: 0.9, aggro: 26, coins: [4, 12] },
+  runner: { name: 'Runner', hp: 45, speed: 9.4, dmg: 9, rate: 0.6, aggro: 34, coins: [6, 16] },
+  brute: { name: 'Brute', hp: 260, speed: 4.4, dmg: 30, rate: 1.4, aggro: 30, coins: [20, 45] }
 };
 export const PLANTS = {
   snapper: { name: 'Snapper Plant', hp: 130, melee: 4.6, dmg: 28, rate: 1.1, range: 4.6 },

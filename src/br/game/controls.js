@@ -7,7 +7,7 @@ export class BRControls {
     this.isTouch = isTouch;
     this.s = { yaw: 0, pitch: -0.2, mx: 0, mz: 0, fire: false, jump: false, sprint: false, reload: false, interact: false, slot: null, slotDelta: 0, use: null, map: false, aim: false, dive: false, boost: false, pickup: false };
     this.keys = new Set();
-    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false };
+    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false, slide: false, dash: false };
     this.sens = 0.0022;
     this.locked = false;
     this._bind();
@@ -18,12 +18,14 @@ export class BRControls {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       k.add(e.code);
-      if (e.code === 'KeyF' || e.code === 'KeyE') this.once.interact = true;
+      if (e.code === 'KeyF') this.once.interact = true;
+      if (e.code === 'KeyQ') this.once.dash = true;
+      if (e.code === 'KeyC') this.once.slide = true;
       if (e.code === 'KeyR') this.once.reload = true;
       if (e.code === 'KeyM' || e.code === 'Tab') { this.once.map = true; e.preventDefault(); }
       const m = /^Digit([1-5])$/.exec(e.code);
       if (m) this.once.slot = +m[1] - 1;
-      const heals = { KeyZ: 'bandage', KeyX: 'medkit', KeyC: 'miniShield', KeyV: 'bigShield', KeyB: 'slurp' };
+      const heals = { KeyZ: 'bandage', KeyX: 'medkit', KeyV: 'miniShield', KeyB: 'bigShield', KeyN: 'slurp' };
       if (heals[e.code]) this.once.use = heals[e.code];
       if (e.code === 'Enter') this.once.respawn = true;
       if (e.code === 'Space') e.preventDefault();
@@ -43,9 +45,9 @@ export class BRControls {
   _touch(container) {
     const root = document.createElement('div');
     root.className = 'brt';
-    if (!document.getElementById('brt-fix')) { const st = document.createElement('style'); st.id = 'brt-fix'; st.textContent = '.br-root,.brt{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.brt-look{position:absolute!important;inset:0!important;width:auto!important;height:auto!important;right:auto!important;top:0!important}.brt-stick,.brt button{z-index:2}'; document.head.appendChild(st); }
+    if (!document.getElementById('brt-fix')) { const st = document.createElement('style'); st.id = 'brt-fix'; st.textContent = '.br-root,.brt{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.brt-look{position:absolute!important;inset:0!important;width:auto!important;height:auto!important;right:auto!important;top:0!important}'+'.brt button[data-b=slide]{right:14.8em;bottom:6em;width:4.2em;height:4.2em}.brt button[data-b=dash]{right:14.4em;bottom:11em;width:4em;height:4em}.brt-stick,.brt button{z-index:2}'; document.head.appendChild(st); }
     root.innerHTML = '<div class="brt-look"></div><div class="brt-stick"><i></i></div>' +
-      ['FIRE:fire', 'JUMP:jump', 'RELOAD:reload', 'USE:interact', 'RUN:sprint', 'HEAL:heal', 'MAP:map'].map((b) => `<button data-b="${b.split(':')[1]}">${b.split(':')[0]}</button>`).join('');
+      ['FIRE:fire', 'JUMP:jump', 'RELOAD:reload', 'USE:interact', 'RUN:sprint', 'SLIDE:slide', 'DASH:dash', 'HEAL:heal', 'MAP:map'].map((b) => `<button data-b="${b.split(':')[1]}">${b.split(':')[0]}</button>`).join('');
     container.appendChild(root);
     const stick = root.querySelector('.brt-stick'), knob = stick.querySelector('i'), look = root.querySelector('.brt-look');
     let sid = null, lid = null, sc = null, lp = null;
@@ -53,17 +55,17 @@ export class BRControls {
     window.addEventListener('touchmove', (e) => {
       if (sid !== null || lid !== null) e.preventDefault();
       for (const t of e.changedTouches) {
-        if (t.identifier === sid && sc) { let dx = (t.clientX - sc.x) / 55, dy = (t.clientY - sc.y) / 55; const n = Math.hypot(dx, dy); if (n > 1) { dx /= n; dy /= n; } this.s.mx = dx; this.s.mz = -dy; this.s.sprint = n > 0.95; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; }
+        if (t.identifier === sid && sc) { let dx = (t.clientX - sc.x) / 55, dy = (t.clientY - sc.y) / 55; const n = Math.hypot(dx, dy); if (n > 1) { dx /= n; dy /= n; } this.s.mx = dx; this.s.mz = -dy; this.edge = n > 0.93; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; }
         if (t.identifier === lid && lp) { this.s.yaw -= (t.clientX - lp.x) * 0.0055; this.s.pitch = Math.max(-1.45, Math.min(1.45, this.s.pitch - (t.clientY - lp.y) * 0.0055)); lp = { x: t.clientX, y: t.clientY }; }
       }
     }, { passive: false });
-    const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.s.mx = 0; this.s.mz = 0; this.s.sprint = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
+    const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; this.s.mx = 0; this.s.mz = 0; this.edge = false; knob.style.transform = ''; } if (t.identifier === lid) { lid = null; lp = null; } } };
     window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
     look.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lp = { x: t.clientX, y: t.clientY }; e.preventDefault(); }, { passive: false });
     let healIdx = 0; const healOrder = ['bandage', 'medkit', 'miniShield', 'bigShield', 'slurp'];
     root.querySelectorAll('button').forEach((b) => {
       const id = b.dataset.b;
-      const down = (e) => { e.preventDefault(); if (id === 'fire') this.s.fire = true; else if (id === 'jump') this.s.jump = true; else if (id === 'sprint') this.s.sprint = !this.s.sprint; else if (id === 'interact') this.once.interact = true; else if (id === 'reload') this.once.reload = true; else if (id === 'map') this.once.map = true; else if (id === 'heal') { this.once.use = healOrder[healIdx++ % 5]; } };
+      const down = (e) => { e.preventDefault(); if (id === 'fire') this.s.fire = true; else if (id === 'jump') this.s.jump = true; else if (id === 'sprint') { this.lock = !this.lock; b.style.background = this.lock ? 'rgba(255,255,255,.35)' : ''; } else if (id === 'slide') this.once.slide = true; else if (id === 'dash') this.once.dash = true; else if (id === 'interact') this.once.interact = true; else if (id === 'reload') this.once.reload = true; else if (id === 'map') this.once.map = true; else if (id === 'heal') { this.once.use = healOrder[healIdx++ % 5]; } };
       const up = () => { if (id === 'fire') this.s.fire = false; if (id === 'jump') this.s.jump = false; };
       b.addEventListener('touchstart', down, { passive: false }); b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
     });
@@ -77,11 +79,11 @@ export class BRControls {
       s.mz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
       s.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
       s.jump = k.has('Space');
-    }
+    } else s.sprint = !!(this.lock || this.edge);
     s.dive = k.has('ShiftLeft') || s.mz > 0.5;
     s.boost = k.has('ShiftLeft');
     const o = { ...this.once };
-    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false };
+    this.once = { interact: false, reload: false, slot: null, slotDelta: 0, use: null, map: false, respawn: false, slide: false, dash: false };
     return { ...s, ...o };
   }
   dispose() { this.touchRoot?.remove(); }
