@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildJungleTemple } from './arenas/jungleTemple.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
@@ -65,6 +66,11 @@ if (isTouch) {
 }
 
 const scene = new THREE.Scene();
+// Arena swap: everything added to the scene while the Breakwater yard is built is remembered so the Jungle Temple can hide it.
+const worldCapture = { active: true, list: [] };
+{ const addToScene = scene.add.bind(scene); scene.add = (...objects) => { if (worldCapture.active) for (const o of objects) worldCapture.list.push(o); return addToScene(...objects); }; }
+let arenaId = 'harbour';
+let selectedArena = 'harbour';
 const skyHorizon = 0x83b4bc;
 scene.background = new THREE.Color(skyHorizon);
 scene.fog = new THREE.Fog(skyHorizon, 78, 205);
@@ -1409,6 +1415,7 @@ function addKenneyModel(pack, file, x, floorY, z, scale, rotationY = 0, solid = 
     });
     scene.add(model);
   kenneyModels.push(model);
+    model.visible = arenaId === 'harbour';
 
     if (solid) {
       const halfX = size.x * 0.42;
@@ -1712,23 +1719,96 @@ function drawExpansionArtwork(ctx) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// Arenas: BREAKWATER (built above) and JUNGLE TEMPLE (src/arenas/jungleTemple.js, built the first time it is chosen).
+// Only the static yard is swapped (meshes, colliders, ramps, paint base); actors, items, paint and effects are shared.
+// ---------------------------------------------------------------------------
+worldCapture.active = false;
+const arenas = {
+  harbour: {
+    objects: worldCapture.list.filter((o) => !(o.isLight || o.isCamera || o === skyDome || o === floor || o === underfloor || o === sun.target)),
+    solid: solidBounds.slice(), zones: walkZones.slice(), walls: paintableWalls.slice()
+  }
+};
+const arenaLookDefaults = {
+  background: scene.background.clone(), fogColor: scene.fog.color.clone(), fogNear: scene.fog.near, fogFar: scene.fog.far,
+  skyMap: skyDome.material.map, sunColor: sun.color.clone(), sunIntensity: sun.intensity,
+  hemi: (() => { const h = scene.children.find((o) => o.isHemisphereLight); return h ? { light: h, sky: h.color.clone(), ground: h.groundColor.clone(), intensity: h.intensity } : null; })(),
+  fill: fillLight.color.clone(), warm: warmLight.color.clone(), rim: rimLight.color.clone()
+};
+function applyArenaLook(id) {
+  const D = arenaLookDefaults;
+  const look = id === 'jungle' && arenas.jungle ? arenas.jungle.look : null;
+  scene.background.set(look ? look.background : D.background);
+  scene.fog.color.set(look ? look.fog.color : D.fogColor);
+  scene.fog.near = look ? look.fog.near : D.fogNear;
+  scene.fog.far = look ? look.fog.far : D.fogFar;
+  sun.color.set(look ? look.sun.color : D.sunColor);
+  if (D.hemi) { D.hemi.light.color.set(look ? look.hemi.sky : D.hemi.sky); D.hemi.light.groundColor.set(look ? look.hemi.ground : D.hemi.ground); D.hemi.light.intensity = look ? look.hemi.intensity : D.hemi.intensity; }
+  fillLight.color.set(look ? look.fill : D.fill); warmLight.color.set(look ? look.warm : D.warm); rimLight.color.set(look ? look.rim : D.rim);
+  skyDome.material.map = look ? arenas.jungle.skyTexture : D.skyMap;
+  skyDome.material.needsUpdate = true;
+}
+function buildArena(id) {
+  const backup = { solid: solidBounds.slice(), zones: walkZones.slice(), walls: paintableWalls.slice() };
+  solidBounds.length = 0; walkZones.length = 0; paintableWalls.length = 0;
+  worldCapture.list = []; worldCapture.active = true;
+  let built;
+  try {
+    built = buildJungleTemple({ scene, HALF, ARENA, SPAWN_Z, solidBounds, batchBox, flushBatches, addFlatZone, addRampZone, overlayFor, makeApproachWedge, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+  } finally {
+    worldCapture.active = false;
+  }
+  const skyCv = document.createElement('canvas');
+  skyCv.width = 1024; skyCv.height = 512;
+  built.drawSky(skyCv.getContext('2d'), 1024, 512);
+  const skyTexture2 = new THREE.CanvasTexture(skyCv);
+  skyTexture2.colorSpace = THREE.SRGBColorSpace;
+  arenas[id] = { ...built, skyTexture: skyTexture2, objects: worldCapture.list.slice(), solid: solidBounds.slice(), zones: walkZones.slice(), walls: [] };
+  solidBounds.splice(0, solidBounds.length, ...backup.solid);
+  walkZones.splice(0, walkZones.length, ...backup.zones);
+  paintableWalls.splice(0, paintableWalls.length, ...backup.walls);
+}
+function setArena(id) {
+  if (id === arenaId) return;
+  if (!arenas[id]) buildArena(id);
+  for (const o of arenas[arenaId].objects) o.visible = false;
+  for (const o of arenas[id].objects) o.visible = true;
+  for (const m of kenneyModels) m.visible = id === 'harbour';
+  solidBounds.splice(0, solidBounds.length, ...arenas[id].solid);
+  walkZones.splice(0, walkZones.length, ...arenas[id].zones);
+  paintableWalls.splice(0, paintableWalls.length, ...(arenas[id].walls || []));
+  arenaId = id;
+  applyArenaLook(id);
+  try { botNav.rebuild(); } catch { /* the nav grid is created further down on first load */ }
+}
+function drawArenaBase() {
+  if (arenaId === 'jungle' && arenas.jungle) arenas.jungle.drawBase(paintCtx);
+  else { drawArenaBaseArtwork(paintCtx); drawExpansionArtwork(paintCtx); }
+}
+function applySelectedArena() {
+  if (arenaId === selectedArena) return;
+  setArena(selectedArena);
+  resetPaint();
+}
+
 function groundHeight(x, z) {
-  if (Math.abs(x) <= 4.9 && Math.abs(z) <= 2.75) return 1.1675;
-  if (Math.abs(x) <= 2.9 && z > 2.725 && z < 6.975) {
+  if (arenaId === 'harbour' && Math.abs(x) <= 4.9 && Math.abs(z) <= 2.75) return 1.1675;
+  if (arenaId === 'harbour' && Math.abs(x) <= 2.9 && z > 2.725 && z < 6.975) {
     return clamp((6.975 - z) / 4.25, 0, 1) * 1.1675;
   }
-  if (Math.abs(x) <= 2.9 && z < -2.725 && z > -6.975) {
+  if (arenaId === 'harbour' && Math.abs(x) <= 2.9 && z < -2.725 && z > -6.975) {
     return clamp((z + 6.975) / 4.25, 0, 1) * 1.1675;
   }
   return zoneHeight(x, z);
 }
 
 function paintSurfaceHeight(x, z) {
-  if (Math.abs(x) <= 4.9 && Math.abs(z) <= 2.75) return 1.1675;
-  if (Math.abs(x) <= 2.9 && z >= 2.725 && z <= 6.975) {
+  if (arenaId === 'harbour' && Math.abs(x) <= 4.9 && Math.abs(z) <= 2.75) return 1.1675;
+  if (arenaId === 'harbour' && Math.abs(x) <= 2.9 && z >= 2.725 && z <= 6.975) {
     return clamp((6.975 - z) / 4.25, 0, 1) * 1.1675;
   }
-  if (Math.abs(x) <= 2.9 && z >= -6.975 && z <= -2.725) {
+  if (arenaId === 'harbour' && Math.abs(x) <= 2.9 && z >= -6.975 && z <= -2.725) {
     return clamp((z + 6.975) / 4.25, 0, 1) * 1.1675;
   }
   const zone = zoneHeight(x, z);
@@ -3712,8 +3792,7 @@ function resetPaint() {
     wall.ctx.strokeRect(10, 10, 492, 236);
     wall.texture.needsUpdate = true;
   }
-  drawArenaBaseArtwork(paintCtx);
-  drawExpansionArtwork(paintCtx);
+  drawArenaBase();
   markPaint(paintTexture);
   raisedPaintCtx.clearRect(0, 0, 1024, 1024);
   markPaint(raisedPaintTexture);
@@ -3739,6 +3818,7 @@ function resetPaint() {
   updateScore();
 }
 function resetMatch() {
+  if (arenaId !== selectedArena) setArena(selectedArena);
   for (let i = projectiles.length - 1; i >= 0; i--) removeProjectile(i);
   for (const p of particles) {
     scene.remove(p.mesh);
@@ -3810,6 +3890,7 @@ function resetMatch() {
 function startGame() {
   lockLandscape();
   if (introActive || gameStarted) return;
+  applySelectedArena();
   sprintLocked = false;
   sprintWasRequested = false;
   updateSprintButton();
@@ -3932,6 +4013,20 @@ function syncMenuButtons() {
   const sens = document.getElementById('menu-sens');
   if (sens) sens.textContent = 'LOOK ' + lookSens.toFixed(1) + '×';
 }
+const ARENA_NAMES = { harbour: 'BREAKWATER YARD', jungle: 'JUNGLE TEMPLE' };
+try { if (localStorage.getItem('tint3d.arena') === 'jungle') selectedArena = 'jungle'; } catch { /* optional */ }
+function syncArenaMenu() {
+  const button = document.getElementById('menu-map');
+  if (button) button.textContent = 'MAP · ' + ARENA_NAMES[selectedArena];
+  const label = document.getElementById('mode-map-label');
+  if (label) label.textContent = ARENA_NAMES[selectedArena];
+}
+document.getElementById('menu-map')?.addEventListener('click', () => {
+  selectedArena = selectedArena === 'harbour' ? 'jungle' : 'harbour';
+  try { localStorage.setItem('tint3d.arena', selectedArena); } catch { /* optional */ }
+  syncArenaMenu();
+});
+syncArenaMenu();
 document.getElementById('menu-gfx')?.addEventListener('click', () => { document.getElementById('quality-toggle')?.click(); syncMenuButtons(); });
 document.getElementById('menu-sound')?.addEventListener('click', () => { document.getElementById('sound-toggle')?.click(); syncMenuButtons(); });
 document.getElementById('menu-sens')?.addEventListener('click', () => {
