@@ -63,6 +63,7 @@
           <div class="menu-logo"><span>TINT</span><b>3D</b><small>PAINT WAR</small></div>
           <label class="menu-chip"><em>OPERATOR</em><input id="menu-name" maxlength="12" placeholder="YOU" spellcheck="false" autocomplete="off" /></label>
           <div class="menu-actions">
+            <button type="button" id="menu-map">MAP</button>
             <button type="button" id="menu-gfx">GRAPHICS</button>
             <button type="button" id="menu-sound">SOUND</button>
             <button type="button" id="menu-sens">LOOK</button>
@@ -70,7 +71,7 @@
         </header>
         <nav class="menu-modes" aria-label="Game modes">
           <button class="mode-tile primary" id="start-button" type="button" data-mode="regular">
-            <span class="tile-in"><em>MULTIPLAYER</em><strong>REGULAR<br />BATTLE</strong><small>5v5 TURF WAR &middot; 3 MIN &middot; BREAKWATER YARD</small><span class="go">PLAY <i>&#9656;</i></span></span>
+            <span class="tile-in"><em>MULTIPLAYER</em><strong>REGULAR<br />BATTLE</strong><small>5v5 TURF WAR &middot; 3 MIN &middot; <span id="mode-map-label">BREAKWATER YARD</span></small><span class="go">PLAY <i>&#9656;</i></span></span>
           </button>
           <button class="mode-tile royale" id="mode-royale" type="button" data-mode="battle-royale">
             <span class="tile-in"><em>NEW</em><strong>BATTLE<br />ROYALE</strong><small>LAST CREW STANDING</small></span>
