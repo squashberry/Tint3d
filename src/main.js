@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildJungleTemple } from './arenas/jungleTemple.js';
+import { buildNeonCity } from './arenas/neonCity.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
@@ -1738,7 +1739,7 @@ const arenaLookDefaults = {
 };
 function applyArenaLook(id) {
   const D = arenaLookDefaults;
-  const look = id === 'jungle' && arenas.jungle ? arenas.jungle.look : null;
+  const look = id !== 'harbour' && arenas[id] ? arenas[id].look : null;
   scene.background.set(look ? look.background : D.background);
   scene.fog.color.set(look ? look.fog.color : D.fogColor);
   scene.fog.near = look ? look.fog.near : D.fogNear;
@@ -1746,16 +1747,17 @@ function applyArenaLook(id) {
   sun.color.set(look ? look.sun.color : D.sunColor);
   if (D.hemi) { D.hemi.light.color.set(look ? look.hemi.sky : D.hemi.sky); D.hemi.light.groundColor.set(look ? look.hemi.ground : D.hemi.ground); D.hemi.light.intensity = look ? look.hemi.intensity : D.hemi.intensity; }
   fillLight.color.set(look ? look.fill : D.fill); warmLight.color.set(look ? look.warm : D.warm); rimLight.color.set(look ? look.rim : D.rim);
-  skyDome.material.map = look ? arenas.jungle.skyTexture : D.skyMap;
+  skyDome.material.map = look ? arenas[id].skyTexture : D.skyMap;
   skyDome.material.needsUpdate = true;
 }
+const ARENA_BUILDERS = { jungle: buildJungleTemple, neon: buildNeonCity };
 function buildArena(id) {
   const backup = { solid: solidBounds.slice(), zones: walkZones.slice(), walls: paintableWalls.slice() };
   solidBounds.length = 0; walkZones.length = 0; paintableWalls.length = 0;
   worldCapture.list = []; worldCapture.active = true;
   let built;
   try {
-    built = buildJungleTemple({ scene, HALF, ARENA, SPAWN_Z, solidBounds, batchBox, flushBatches, addFlatZone, addRampZone, overlayFor, makeApproachWedge, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+    built = ARENA_BUILDERS[id]({ scene, HALF, ARENA, SPAWN_Z, solidBounds, batchBox, flushBatches, addFlatZone, addRampZone, overlayFor, makeApproachWedge, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
   } finally {
     worldCapture.active = false;
   }
@@ -1783,7 +1785,7 @@ function setArena(id) {
   try { botNav.rebuild(); } catch { /* the nav grid is created further down on first load */ }
 }
 function drawArenaBase() {
-  if (arenaId === 'jungle' && arenas.jungle) arenas.jungle.drawBase(paintCtx);
+  if (arenaId !== 'harbour' && arenas[arenaId]) arenas[arenaId].drawBase(paintCtx);
   else { drawArenaBaseArtwork(paintCtx); drawExpansionArtwork(paintCtx); }
 }
 function applySelectedArena() {
@@ -4013,8 +4015,9 @@ function syncMenuButtons() {
   const sens = document.getElementById('menu-sens');
   if (sens) sens.textContent = 'LOOK ' + lookSens.toFixed(1) + '×';
 }
-const ARENA_NAMES = { harbour: 'BREAKWATER YARD', jungle: 'JUNGLE TEMPLE' };
-try { if (localStorage.getItem('tint3d.arena') === 'jungle') selectedArena = 'jungle'; } catch { /* optional */ }
+const ARENA_NAMES = { harbour: 'BREAKWATER YARD', jungle: 'JUNGLE TEMPLE', neon: 'NEON CITY' };
+const ARENA_ORDER = ['harbour', 'jungle', 'neon'];
+try { const savedArena = localStorage.getItem('tint3d.arena'); if (ARENA_NAMES[savedArena]) selectedArena = savedArena; } catch { /* optional */ }
 function syncArenaMenu() {
   const button = document.getElementById('menu-map');
   if (button) button.textContent = 'MAP · ' + ARENA_NAMES[selectedArena];
@@ -4022,7 +4025,7 @@ function syncArenaMenu() {
   if (label) label.textContent = ARENA_NAMES[selectedArena];
 }
 document.getElementById('menu-map')?.addEventListener('click', () => {
-  selectedArena = selectedArena === 'harbour' ? 'jungle' : 'harbour';
+  selectedArena = ARENA_ORDER[(ARENA_ORDER.indexOf(selectedArena) + 1) % ARENA_ORDER.length];
   try { localStorage.setItem('tint3d.arena', selectedArena); } catch { /* optional */ }
   syncArenaMenu();
 });
