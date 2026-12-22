@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildJungleTemple } from './arenas/jungleTemple.js';
 import { buildNeonCity } from './arenas/neonCity.js';
+import { buildSnowFortress } from './arenas/snowFortress.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
@@ -1750,7 +1751,7 @@ function applyArenaLook(id) {
   skyDome.material.map = look ? arenas[id].skyTexture : D.skyMap;
   skyDome.material.needsUpdate = true;
 }
-const ARENA_BUILDERS = { jungle: buildJungleTemple, neon: buildNeonCity };
+const ARENA_BUILDERS = { jungle: buildJungleTemple, neon: buildNeonCity, snow: buildSnowFortress };
 function buildArena(id) {
   const backup = { solid: solidBounds.slice(), zones: walkZones.slice(), walls: paintableWalls.slice() };
   solidBounds.length = 0; walkZones.length = 0; paintableWalls.length = 0;
@@ -4016,8 +4017,8 @@ function syncMenuButtons() {
   const sens = document.getElementById('menu-sens');
   if (sens) sens.textContent = 'LOOK ' + lookSens.toFixed(1) + '×';
 }
-const ARENA_NAMES = { harbour: 'BREAKWATER YARD', jungle: 'JUNGLE TEMPLE', neon: 'NEON CITY' };
-const ARENA_ORDER = ['harbour', 'jungle', 'neon'];
+const ARENA_NAMES = { harbour: 'BREAKWATER YARD', jungle: 'JUNGLE TEMPLE', neon: 'NEON CITY', snow: 'SNOW FORTRESS' };
+const ARENA_ORDER = ['harbour', 'jungle', 'neon', 'snow'];
 try { const savedArena = localStorage.getItem('tint3d.arena'); if (ARENA_NAMES[savedArena]) selectedArena = savedArena; } catch { /* optional */ }
 function syncArenaMenu() {
   const button = document.getElementById('menu-map');
