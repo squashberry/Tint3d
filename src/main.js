@@ -3918,6 +3918,7 @@ function startGame() {
   }
   ui.intro.classList.add('hidden');
   matchIntro.begin();
+  introStartedAt = performance.now();
   if (!isTouch && renderer.domElement.requestPointerLock) {
     try {
       const request = renderer.domElement.requestPointerLock();
@@ -4118,6 +4119,7 @@ function updateHudExtras(delta) {
   if (chipRival) chipRival.textContent = String(rival);
   if (chipSplats) chipSplats.textContent = String(player.eliminations || 0);
 }
+let introStartedAt = 0;
 let menuTime = 0;
 const menuTarget = new THREE.Vector3();
 const menuDesired = new THREE.Vector3();
@@ -4332,8 +4334,12 @@ $('btn-dash').addEventListener('pointerdown', (event) => {
 function animate() {
   if (window.__brActive) { requestAnimationFrame(animate); return; }
   requestAnimationFrame(animate);
-  const delta = document.body.classList.contains('portrait') ? 0 : Math.min(clock.getDelta(), 0.04);
-  matchIntro.update(delta);
+  const rawDelta = clock.getDelta();
+  const portraitNow = document.body.classList.contains('portrait');
+  const delta = portraitNow ? 0 : Math.min(rawDelta, 0.04);
+  // The intro runs on real time (not the 0.04 s-capped game step) so slow devices never sit in it for ages.
+  if (introActive && introStartedAt && performance.now() - introStartedAt > 16000) { matchIntro.skip(); introStartedAt = 0; }
+  matchIntro.update(portraitNow ? 0 : Math.min(rawDelta, 0.25));
   if (gameStarted && !paused && !ended) {
     timeLeft -= delta;
     ui.timer.textContent = formatTime(timeLeft);

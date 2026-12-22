@@ -57,3 +57,7 @@ body.in-game .squad-chips { display: flex; }
 .topbar > *:not(.keep-actions) { display: none !important; }
 body:not(.in-game) .match-hud, body:not(.in-game) .topbar, body:not(.in-game) .crosshair { opacity: 0; pointer-events: none; }
 body.in-game.cine-on .mobile-controls { display: none !important; }
+
+
+/* Touch controls stay visible (dimmed) during the intro so the HUD never looks broken. */
+body.touch-device.in-game.cine-on .mobile-controls { display: block !important; opacity: .4 !important; pointer-events: none !important; }
